@@ -300,8 +300,8 @@ fun TaskListScreen(
             task = null,
             candidates = tasks.dependencyCandidates(null),
             onDismiss = { showAdd = false },
-            onSave = { title, deadline, recurrence, leadDays, dependsOn ->
-                scope.launch { repository.add(title, deadline, recurrence, leadDays, dependsOn) }
+            onSave = { title, deadline, recurrence, leadDays, dependsOn, allDay ->
+                scope.launch { repository.add(title, deadline, recurrence, leadDays, dependsOn, allDay) }
                 showAdd = false
             },
         )
@@ -312,8 +312,8 @@ fun TaskListScreen(
             task = task,
             candidates = tasks.dependencyCandidates(task.id),
             onDismiss = { editing = null },
-            onSave = { title, deadline, recurrence, leadDays, dependsOn ->
-                scope.launch { repository.edit(task.id, title, deadline, recurrence, leadDays, dependsOn) }
+            onSave = { title, deadline, recurrence, leadDays, dependsOn, allDay ->
+                scope.launch { repository.edit(task.id, title, deadline, recurrence, leadDays, dependsOn, allDay) }
                 editing = null
             },
             onDelete = {
@@ -397,7 +397,7 @@ private fun PendingTaskItem(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            "${DeadlineFormat.absolute(deadline, now)} · ${DeadlineFormat.relative(deadline, now)}",
+                            DeadlineFormat.full(task, now),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = if (task.isOverdue(now)) FontWeight.Bold else FontWeight.Normal,
                             color = secondary,
@@ -454,7 +454,7 @@ private fun ScheduledTaskItem(task: Task, waitingFor: Task?, onClick: () -> Unit
                     waitingFor?.let { add("🔗 Depois de: ${it.title}") }
                     task.visibleFrom()?.let { add("Aparece em ${DeadlineFormat.shortDate(it)}") }
                     deadline?.let { d ->
-                        add("vence ${DeadlineFormat.absolute(d)}")
+                        add("vence ${DeadlineFormat.absolute(d, allDay = task.allDay)}")
                         task.recurrence?.let { add("🔁 ${DeadlineFormat.recurrence(it, d, task.anchorDay)}") }
                     }
                 }.joinToString(" · "),

@@ -5,7 +5,7 @@ Lista de tarefas para Android com widget na tela inicial e sincronização opcio
 ## Funcionalidades
 
 - **Ordem por arrastar**: a prioridade é a posição na lista; segure e arraste para reordenar.
-- **Prazos**: tarefas com prazo ficam **vermelhas** quando faltam menos de X horas (padrão 24h, ajustável no ⏰ do topo) e sobem para o início da lista.
+- **Prazos**: data com horário opcional (sem horário, vale até o fim do dia e aparece só a data). Tarefas com prazo ficam **vermelhas** quando faltam menos de X horas (padrão 24h, ajustável no ⏰ do topo) e sobem para o início da lista.
 - **Tarefas recorrentes**: diária, semanal, quinzenal, mensal ou anual. Ao concluir, a tarefa pula para a próxima data e só reaparece na lista N dias antes (padrão 7).
 - **Tarefas condicionais**: uma tarefa pode depender de outra e só aparece depois que a outra for concluída.
 - **Widget**: mostra as tarefas pendentes e permite concluí-las direto da tela inicial.

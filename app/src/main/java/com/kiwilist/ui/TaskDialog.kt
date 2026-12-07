@@ -62,6 +62,9 @@ import java.time.ZoneOffset
 
 private enum class PickerStep { DATE, TIME }
 
+/** Prazo sem horário escolhido vale até o fim do dia. */
+private val END_OF_DAY: LocalTime = LocalTime.of(23, 59)
+
 /** Diálogo para criar (task == null) ou editar uma tarefa. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,18 +73,20 @@ fun TaskDialog(
     onDismiss: () -> Unit,
     /** Tarefas que podem ser escolhidas em "Depende de". */
     candidates: List<Task>,
-    onSave: (title: String, deadline: Long?, recurrence: Recurrence?, leadDays: Int, dependsOn: Long?) -> Unit,
+    onSave: (title: String, deadline: Long?, recurrence: Recurrence?, leadDays: Int, dependsOn: Long?, allDay: Boolean) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
     var title by remember { mutableStateOf(task?.title ?: "") }
     var deadline by remember { mutableStateOf(task?.deadline) }
+    /** Prazo sem horário (guardado como 23:59). */
+    var allDay by remember { mutableStateOf(task?.allDay ?: false) }
     var recurrence by remember { mutableStateOf(task?.recurrence) }
     var leadDays by remember { mutableStateOf(task?.leadDays ?: Task.DEFAULT_LEAD_DAYS) }
     var dependsOn by remember { mutableStateOf(task?.dependsOn) }
     var pickingDependency by remember { mutableStateOf(false) }
     val save = {
         val rule = recurrence.takeIf { deadline != null }
-        onSave(title, deadline, rule, leadDays, dependsOn.takeIf { rule == null })
+        onSave(title, deadline, rule, leadDays, dependsOn.takeIf { rule == null }, allDay && deadline != null)
     }
     var step by remember { mutableStateOf<PickerStep?>(null) }
     var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -124,12 +129,12 @@ fun TaskDialog(
                         InputChip(
                             selected = true,
                             onClick = { step = PickerStep.DATE },
-                            label = { Text(DeadlineFormat.absolute(current)) },
+                            label = { Text(DeadlineFormat.absolute(current, allDay = allDay)) },
                             leadingIcon = {
                                 Icon(painterResource(R.drawable.ic_alarm), null, Modifier.size(18.dp))
                             },
                         )
-                        IconButton(onClick = { deadline = null; recurrence = null }) {
+                        IconButton(onClick = { deadline = null; allDay = false; recurrence = null }) {
                             Icon(painterResource(R.drawable.ic_close), contentDescription = "Remover prazo")
                         }
                     }
@@ -281,14 +286,27 @@ fun TaskDialog(
             DatePickerDialog(
                 onDismissRequest = { step = null },
                 confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pickedDate = dateState.selectedDateMillis?.let {
-                                Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                            }
-                            step = if (pickedDate != null) PickerStep.TIME else null
-                        },
-                    ) { Text("Próximo") }
+                    val selected = dateState.selectedDateMillis?.let {
+                        Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                    }
+                    Row {
+                        // Sem horário: vale até o fim do dia (23:59).
+                        TextButton(
+                            enabled = selected != null,
+                            onClick = {
+                                deadline = selected!!.atTime(END_OF_DAY).atZone(zone).toInstant().toEpochMilli()
+                                allDay = true
+                                step = null
+                            },
+                        ) { Text("Sem horário") }
+                        TextButton(
+                            enabled = selected != null,
+                            onClick = {
+                                pickedDate = selected
+                                step = PickerStep.TIME
+                            },
+                        ) { Text("Definir horário") }
+                    }
                 },
                 dismissButton = { TextButton(onClick = { step = null }) { Text("Cancelar") } },
             ) {
@@ -297,7 +315,7 @@ fun TaskDialog(
         }
 
         PickerStep.TIME -> {
-            val initialTime = deadline?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
+            val initialTime = deadline?.takeIf { !allDay }?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
                 ?: LocalTime.of(18, 0)
             val timeState = rememberTimePickerState(
                 initialHour = initialTime.hour,
@@ -314,6 +332,7 @@ fun TaskDialog(
                             val date = pickedDate ?: LocalDate.now(zone)
                             deadline = date.atTime(timeState.hour, timeState.minute)
                                 .atZone(zone).toInstant().toEpochMilli()
+                            allDay = false
                             step = null
                         },
                     ) { Text("OK") }

@@ -138,6 +138,7 @@ object CloudSync {
         "anchorDay" to anchorDay,
         "leadDays" to leadDays,
         "dependsOn" to dependsOn,
+        "allDay" to allDay,
     )
 
     private fun DocumentSnapshot.toTask(): Task? {
@@ -153,6 +154,7 @@ object CloudSync {
             anchorDay = getLong("anchorDay")?.toInt(),
             leadDays = getLong("leadDays")?.toInt() ?: Task.DEFAULT_LEAD_DAYS,
             dependsOn = getLong("dependsOn"),
+            allDay = getBoolean("allDay") ?: false,
         )
     }
 }

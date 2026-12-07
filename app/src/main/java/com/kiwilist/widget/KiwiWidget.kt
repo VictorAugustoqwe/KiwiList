@@ -199,8 +199,8 @@ private fun WidgetTaskRow(task: Task, urgent: Boolean, now: Long) {
                 task.deadline?.let { deadline ->
                     val repeat = if (task.recurrence != null) " 🔁" else ""
                     Text(
-                        if (task.isOverdue(now)) "Atrasada · ${DeadlineFormat.absolute(deadline, now)}$repeat"
-                        else "⏰ ${DeadlineFormat.absolute(deadline, now)}$repeat",
+                        if (task.isOverdue(now)) "Atrasada · ${DeadlineFormat.absolute(deadline, now, task.allDay)}$repeat"
+                        else "⏰ ${DeadlineFormat.absolute(deadline, now, task.allDay)}$repeat",
                         style = TextStyle(
                             fontSize = 11.sp,
                             fontWeight = if (urgent) FontWeight.Bold else FontWeight.Normal,

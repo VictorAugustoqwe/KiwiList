@@ -29,6 +29,11 @@ data class Task(
     val leadDays: Int = DEFAULT_LEAD_DAYS,
     /** Tarefa condicional: só aparece depois que a tarefa com este id for concluída. */
     val dependsOn: Long? = null,
+    /**
+     * Prazo sem horário escolhido: [deadline] fica em 23:59 daquele dia (assim alerta,
+     * ordem e versões antigas continuam funcionando) e a tela mostra só a data.
+     */
+    val allDay: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -41,6 +46,7 @@ data class Task(
         if (anchorDay != null) put("anchorDay", anchorDay)
         put("leadDays", leadDays)
         if (dependsOn != null) put("dependsOn", dependsOn)
+        if (allDay) put("allDay", true)
     }
 
     companion object {
@@ -58,6 +64,7 @@ data class Task(
             anchorDay = if (o.has("anchorDay")) o.getInt("anchorDay") else null,
             leadDays = o.optInt("leadDays", DEFAULT_LEAD_DAYS),
             dependsOn = if (o.has("dependsOn")) o.getLong("dependsOn") else null,
+            allDay = o.optBoolean("allDay", false),
         )
 
         /**

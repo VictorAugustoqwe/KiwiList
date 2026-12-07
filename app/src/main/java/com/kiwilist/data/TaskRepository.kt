@@ -147,6 +147,7 @@ class TaskRepository private constructor(private val context: Context) {
         recurrence: Recurrence?,
         leadDays: Int,
         dependsOn: Long?,
+        allDay: Boolean,
     ) = modify { list ->
         val rule = recurrence.takeIf { deadline != null }
         list + Task(
@@ -159,6 +160,7 @@ class TaskRepository private constructor(private val context: Context) {
             leadDays = leadDays,
             // Condicional só vale para tarefas não recorrentes.
             dependsOn = dependsOn.takeIf { rule == null },
+            allDay = allDay && deadline != null,
         )
     }
 
@@ -169,6 +171,7 @@ class TaskRepository private constructor(private val context: Context) {
         recurrence: Recurrence?,
         leadDays: Int,
         dependsOn: Long?,
+        allDay: Boolean,
     ) = modify { list ->
         val rule = recurrence.takeIf { deadline != null }
         list.map {
@@ -180,6 +183,7 @@ class TaskRepository private constructor(private val context: Context) {
                 anchorDay = deadline?.let { d -> dayOfMonth(d) },
                 leadDays = leadDays,
                 dependsOn = dependsOn.takeIf { d -> rule == null && d != id },
+                allDay = allDay && deadline != null,
             )
         }
     }

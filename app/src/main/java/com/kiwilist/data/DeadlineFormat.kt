@@ -14,7 +14,8 @@ object DeadlineFormat {
     private val weekdayFmt = DateTimeFormatter.ofPattern("EEE dd/MM", ptBr)
     private val fullFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
-    fun absolute(deadline: Long, now: Long = System.currentTimeMillis()): String {
+    /** "Hoje 18:00"; sem horário ([allDay]) só o dia: "Hoje", "Sex 12/12". */
+    fun absolute(deadline: Long, now: Long = System.currentTimeMillis(), allDay: Boolean = false): String {
         val zone = ZoneId.systemDefault()
         val dt = Instant.ofEpochMilli(deadline).atZone(zone)
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
@@ -30,12 +31,35 @@ object DeadlineFormat {
                 dt.format(fullFmt)
             }
         }
-        return "$day $time"
+        return if (allDay) day else "$day $time"
     }
 
-    fun relative(deadline: Long, now: Long = System.currentTimeMillis()): String {
+    /**
+     * "em 4h", "atrasada há 2h". Sem horário conta em dias: "em 3 dias", "atrasada há 2 dias";
+     * hoje/amanhã/ontem não precisam de complemento (null).
+     */
+    fun relative(deadline: Long, now: Long = System.currentTimeMillis(), allDay: Boolean = false): String? {
+        if (allDay) {
+            val zone = ZoneId.systemDefault()
+            val days = java.time.temporal.ChronoUnit.DAYS.between(
+                Instant.ofEpochMilli(now).atZone(zone).toLocalDate(),
+                Instant.ofEpochMilli(deadline).atZone(zone).toLocalDate(),
+            )
+            return when {
+                days in -1..1 -> if (days == -1L) "atrasada" else null
+                days > 1 -> "em $days dias"
+                else -> "atrasada há ${-days} dias"
+            }
+        }
         val diff = deadline - now
         return if (diff < 0) "atrasada há ${duration(-diff)}" else "em ${duration(diff)}"
+    }
+
+    /** "Hoje 18:00 · em 4h" ou, sem horário, "Sex 12/12 · em 6 dias". */
+    fun full(task: Task, now: Long = System.currentTimeMillis()): String {
+        val deadline = task.deadline ?: return ""
+        val abs = absolute(deadline, now, task.allDay)
+        return relative(deadline, now, task.allDay)?.let { "$abs · $it" } ?: abs
     }
 
     private fun duration(ms: Long): String {
