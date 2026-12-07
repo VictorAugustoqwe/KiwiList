@@ -57,6 +57,11 @@
   .status { font-size: 12px; color: var(--muted); }
   .center { max-width: 420px; margin: 12vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 28px; }
   .center h1 { margin-top: 0; }
+  .center textarea {
+    width: 100%; margin: 12px 0; padding: 10px; font: 13px ui-monospace, Consolas, monospace; color: inherit;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; resize: vertical;
+  }
+  .center a { color: var(--green); }
   .center input { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 16px; margin: 12px 0; }
   .err { color: var(--red); font-size: 13px; min-height: 18px; }
   dialog { border: none; border-radius: 20px; padding: 24px; width: min(440px, 92vw); background: var(--card); color: var(--text); }
@@ -72,6 +77,18 @@
 </head>
 <body>
 
+<!-- Tela da configuração do Firebase (quando não há firebase-config.js ao lado da página) -->
+<div id="configScreen" class="center hidden">
+  <h1>🥝 KiwiList</h1>
+  <p>Primeira vez neste navegador: cole a configuração do seu projeto Firebase
+    (o bloco <code>firebaseConfig</code>, em <i>Configurações do projeto → Seus apps</i>).</p>
+  <textarea id="configInput" rows="6" spellcheck="false"
+    placeholder='apiKey: "...",&#10;projectId: "...",&#10;appId: "..."'></textarea>
+  <div id="configErr" class="err"></div>
+  <button id="configBtn">Continuar</button>
+  <p class="hint">Fica salva só neste navegador; nada é enviado para o site.</p>
+</div>
+
 <!-- Tela do código secreto -->
 <div id="codeScreen" class="center hidden">
   <h1>🥝 KiwiList</h1>
@@ -80,6 +97,7 @@
   <div id="codeErr" class="err"></div>
   <button id="codeBtn">Abrir minhas tarefas</button>
   <p class="hint">O código fica salvo neste navegador. Não compartilhe: quem tiver ele pode ver e editar suas tarefas.</p>
+  <p class="hint" id="forgetConfigWrap"><a href="#" id="forgetConfig">trocar configuração do Firebase</a></p>
 </div>
 
 <!-- Lista -->
@@ -152,11 +170,22 @@ import {
   getFirestore, doc, collection, getDoc, onSnapshot, writeBatch, setDoc,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
-// Configuração do Firebase: vem de firebase-config.js (fora do git), carregado acima.
-const FIREBASE_CONFIG = window.FIREBASE_CONFIG ?? {};
-
-const configured = !!(FIREBASE_CONFIG.projectId && FIREBASE_CONFIG.apiKey);
-const db = configured ? getFirestore(initializeApp(FIREBASE_CONFIG)) : null;
+// Configuração do Firebase, nesta ordem:
+//  1. firebase-config.js ao lado da página (uso local; arquivo fora do git);
+//  2. a que foi colada uma vez neste navegador (uso no GitHub Pages: o site não tem chave nenhuma).
+const isValidConfig = (c) => !!(c && c.apiKey && c.projectId && c.appId);
+const fileConfig = isValidConfig(window.FIREBASE_CONFIG) ? window.FIREBASE_CONFIG : null;
+function storedConfig() {
+  try { const c = JSON.parse(localStorage.getItem("kiwiFirebaseConfig")); return isValidConfig(c) ? c : null; }
+  catch { return null; }
+}
+/** Aceita o bloco copiado do console (objeto JavaScript) ou JSON. */
+function parseConfig(text) {
+  const pick = (key) => text.match(new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`))?.[1];
+  const c = { apiKey: pick("apiKey"), projectId: pick("projectId"), appId: pick("appId") };
+  return isValidConfig(c) ? c : null;
+}
+let db = null;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const HOUR = 3600000;
 const $ = (id) => document.getElementById(id);
@@ -517,13 +546,27 @@ function start() {
   setInterval(render, 30000);
 }
 
-if (!configured) {
-  document.body.innerHTML = "<div class='center'><h1>🥝 KiwiList</h1><p>Configuração do Firebase não encontrada. " +
-    "Copie <b>firebase-config.example.js</b> para <b>firebase-config.js</b> (na mesma pasta desta página) e preencha os dados do projeto.</p></div>";
-} else if (code) {
-  start();
+$("configBtn").addEventListener("click", () => {
+  const c = parseConfig($("configInput").value);
+  if (!c) { $("configErr").textContent = "Não encontrei apiKey, projectId e appId no texto colado."; return; }
+  localStorage.setItem("kiwiFirebaseConfig", JSON.stringify(c));
+  location.reload();
+});
+$("forgetConfig").addEventListener("click", (e) => {
+  e.preventDefault();
+  localStorage.removeItem("kiwiFirebaseConfig");
+  location.reload();
+});
+
+const config = fileConfig ?? storedConfig();
+if (!config) {
+  $("configScreen").classList.remove("hidden");
 } else {
-  $("codeScreen").classList.remove("hidden");
+  db = getFirestore(initializeApp(config));
+  // Com firebase-config.js a configuração vem do arquivo; não há o que trocar aqui.
+  $("forgetConfigWrap").classList.toggle("hidden", !!fileConfig);
+  if (code) start();
+  else $("codeScreen").classList.remove("hidden");
 }
 </script>
 </body>

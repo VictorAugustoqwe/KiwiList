@@ -31,7 +31,7 @@ Quem clonar o projeto precisa criá-los a partir dos modelos:
 | Arquivo (ignorado) | Modelo | Para que serve | Obrigatório? |
 |---|---|---|---|
 | `firebase.properties` | `firebase.properties.example` | Projeto Firebase usado pelo app | Não: sem ele o app funciona, só sem sincronização |
-| `pc/firebase-config.js` | `pc/firebase-config.example.js` | Projeto Firebase usado pela página do PC | Só para usar a página |
+| `pc/firebase-config.js` | `pc/firebase-config.example.js` | Projeto Firebase usado pela página do PC aberta do disco | Não: sem ele a página pede a configuração na primeira vez |
 | `keystore.properties` + `*.jks` | — (veja abaixo) | Chave que assina o APK de release | Só para gerar o APK de release |
 | `local.properties` | — (criado pelo Android Studio) | Caminho do Android SDK | Automático |
 
@@ -61,17 +61,31 @@ Quem clonar o projeto precisa criá-los a partir dos modelos:
 2. *Criação → Firestore Database → Criar banco de dados* (edição Standard, modo produção, qualquer local).
 3. Na aba **Regras** do Firestore, cole o conteúdo de [`firestore.rules`](firestore.rules) e publique.
 4. *Configurações do projeto → Seus apps → Web `</>`*: registre um app e copie `apiKey`, `projectId` e `appId`.
-5. Preencha esses três valores em:
-   - `firebase.properties` (copie de `firebase.properties.example`) — usado pelo app;
-   - `pc/firebase-config.js` (copie de `pc/firebase-config.example.js`) — usado pela página.
+5. Preencha esses três valores em `firebase.properties` (copie de `firebase.properties.example`).
+   Guarde também o bloco `firebaseConfig` num lugar seu (uma nota, por exemplo): a página do PC
+   vai pedi-lo uma vez em cada navegador.
 6. Compile e instale o app.
 
 ### Usar
 
 - **No celular**: toque na nuvem ☁️ no topo → *Ligar sincronização*. Aparece um código secreto de 24 caracteres.
-- **No PC**: abra `pc/KiwiList.html` no navegador (clique duplo) e digite o código. O navegador lembra dele.
-  Se mover a página de lugar, leve o `firebase-config.js` junto, na mesma pasta.
+- **No PC**: abra a página (veja abaixo). Na primeira vez em cada navegador ela pede:
+  1. a configuração do Firebase — cole o bloco `firebaseConfig`;
+  2. o código do celular.
+
+  Os dois ficam salvos só naquele navegador. Para trocar: links *trocar código* e
+  *trocar configuração do Firebase* na própria página.
 - **Celular novo**: *☁️ → Já tenho um código*. As tarefas do aparelho são substituídas pelas da nuvem.
+
+### Onde abrir a página do PC
+
+- **GitHub Pages** (recomendado): em *Settings → Pages* do repositório, escolha
+  *Deploy from a branch*, branch `main`, pasta `/ (root)`. A página fica em
+  `https://SEU-USUARIO.github.io/KiwiList/pc/KiwiList.html` e abre em qualquer computador.
+  O site publicado **não contém nenhuma chave**: a configuração é colada por você no navegador.
+- **Direto do disco**: clique duplo em `pc/KiwiList.html`. Se existir um `pc/firebase-config.js`
+  (copiado de `pc/firebase-config.example.js` e preenchido) na mesma pasta, a página usa ele e
+  não pede a configuração.
 
 ## Segurança
 
@@ -79,7 +93,7 @@ Quem clonar o projeto precisa criá-los a partir dos modelos:
   as tarefas; quem não tem não consegue lê-las nem descobrir que existem — as regras do
   Firestore não permitem listar os códigos. Não compartilhe o código.
 - **A configuração do Firebase não é uma senha**: ela só identifica o projeto e vai dentro do
-  APK e da página. Ela fica fora do git por cuidado, mas quem a tiver só consegue criar listas
+  APK. Ela fica fora do git e do site por cuidado, mas quem a tiver só consegue criar listas
   novas (gastando a cota gratuita), nunca ler as suas. No plano gratuito (Spark) não há
   cobrança: se a cota acabar, a sincronização para até o dia seguinte.
 - **O que realmente precisa de sigilo**: a chave de assinatura (`.jks` + `keystore.properties`)
