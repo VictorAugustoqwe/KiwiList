@@ -97,6 +97,12 @@
   <div id="codeErr" class="err"></div>
   <button id="codeBtn">Abrir minhas tarefas</button>
   <p class="hint">O código fica salvo neste navegador. Não compartilhe: quem tiver ele pode ver e editar suas tarefas.</p>
+  <hr style="border: none; border-top: 1px solid var(--line); margin: 20px 0">
+  <p><b>Ainda não tem um código?</b> Crie uma lista nova aqui pelo PC.</p>
+  <button id="createBtn" class="ghost" style="border: 1px solid var(--green)">Criar nova lista</button>
+  <p class="hint">Se você já usa o KiwiList no celular, crie o código <b>pelo celular</b>
+    (☁️ → Ligar sincronização): ao conectar o celular a uma lista criada aqui, as tarefas dele são
+    substituídas pelas desta lista.</p>
   <p class="hint" id="forgetConfigWrap"><a href="#" id="forgetConfig">trocar configuração do Firebase</a></p>
 </div>
 
@@ -112,7 +118,7 @@
       <label class="status">Vermelho quando faltar
         <select id="alertSel"></select>
       </label>
-      <div class="status"><span id="status">Conectando…</span> · <a href="#" id="switchCode" class="status">trocar código</a></div>
+      <div class="status"><span id="status">Conectando…</span> · <a href="#" id="showCode" class="status">ver código</a> · <a href="#" id="switchCode" class="status">trocar código</a></div>
     </div>
   </header>
 
@@ -125,6 +131,19 @@
   <div id="waitingWrap"></div>
   <div id="doneWrap"></div>
 </main>
+
+<!-- Mostra o código da lista -->
+<dialog id="codeDlg">
+  <h2 id="codeDlgTitle">Seu código</h2>
+  <p>Para usar esta lista no celular: no app, toque na nuvem ☁️ → <b>Já tenho um código</b> e digite:</p>
+  <div id="codeShow" style="font: 700 20px ui-monospace, Consolas, monospace; text-align: center; padding: 14px;
+       background: var(--green-soft); border-radius: 12px; user-select: all; word-break: break-all"></div>
+  <p class="hint">Guarde o código: quem tiver ele consegue ver e editar suas tarefas.</p>
+  <div class="actions">
+    <button type="button" class="ghost" id="codeCopy">Copiar</button>
+    <button type="button" id="codeClose">OK</button>
+  </div>
+</dialog>
 
 <!-- Criar / editar -->
 <dialog id="dlg">
@@ -525,6 +544,40 @@ $("codeBtn").addEventListener("click", async () => {
     $("codeErr").textContent = "Erro ao conectar: " + e.message;
   } finally {
     $("codeBtn").disabled = false;
+  }
+});
+
+const pretty = (c) => c.match(/.{1,4}/g).join("-");
+function newCode() {
+  // 256 é múltiplo de 32 (tamanho do alfabeto), então não há viés.
+  return Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => ALPHABET[b % ALPHABET.length]).join("");
+}
+function showCodeDialog(title) {
+  $("codeDlgTitle").textContent = title;
+  $("codeShow").textContent = pretty(code);
+  $("codeDlg").showModal();
+}
+$("showCode").addEventListener("click", (e) => { e.preventDefault(); showCodeDialog("Seu código"); });
+$("codeClose").addEventListener("click", () => $("codeDlg").close());
+$("codeCopy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(pretty(code));
+  $("codeCopy").textContent = "Copiado ✓";
+  setTimeout(() => ($("codeCopy").textContent = "Copiar"), 2000);
+});
+$("createBtn").addEventListener("click", async () => {
+  $("codeErr").textContent = "";
+  $("createBtn").disabled = true;
+  try {
+    const c = newCode();
+    await setDoc(doc(db, "lists", c), { alertHours: 24, createdAt: Date.now() });
+    localStorage.setItem("kiwiCode", c);
+    code = c;
+    start();
+    showCodeDialog("Lista criada!");
+  } catch (e) {
+    $("codeErr").textContent = "Não foi possível criar a lista: " + e.message;
+  } finally {
+    $("createBtn").disabled = false;
   }
 });
 

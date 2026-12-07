@@ -75,6 +75,11 @@ Quem clonar o projeto precisa criá-los a partir dos modelos:
 
   Os dois ficam salvos só naquele navegador. Para trocar: links *trocar código* e
   *trocar configuração do Firebase* na própria página.
+- **Começar pelo PC** (sem celular): na tela do código, clique em **Criar nova lista**. A página
+  mostra o código (também disponível depois em *ver código*). Para usar no celular:
+  *☁️ → Já tenho um código*.
+  Se você já tem tarefas no celular, comece **pelo celular**: ao conectar a uma lista criada no PC,
+  as tarefas do celular são substituídas pelas da lista.
 - **Celular novo**: *☁️ → Já tenho um código*. As tarefas do aparelho são substituídas pelas da nuvem.
 
 ### Onde abrir a página do PC
