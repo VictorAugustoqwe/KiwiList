@@ -1,0 +1,19 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+/keystore.properties
+*.jks
+*.keystore
+
+# Configuração do Firebase (use os arquivos .example como modelo)
+/firebase.properties
+/pc/firebase-config.js
+*.apk
+/.idea/
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx

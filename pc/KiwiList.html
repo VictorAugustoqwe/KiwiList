@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KiwiList</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' fill='%23795548'/><circle cx='50' cy='50' r='38' fill='%238BC34A'/><circle cx='50' cy='50' r='12' fill='%23F1F8E9'/></svg>">
+<style>
+  :root {
+    --bg: #f7f9f2; --card: #ffffff; --text: #1b1f17; --muted: #5e6658; --line: #e3e8dc;
+    --green: #4e7d1e; --green-soft: #e4efd5; --red: #b3261e; --red-soft: #f9dedc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12140f; --card: #1c2018; --text: #e3e6dc; --muted: #a2a99a; --line: #2e3429;
+      --green: #a5d06f; --green-soft: #2b3a1c; --red: #ffb4ab; --red-soft: #5c1b16;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  header h1 { margin: 0; font-size: 26px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .sub .urgent { color: var(--red); font-weight: 600; }
+  header .spacer { flex: 1; }
+  select, input, button { font: inherit; color: inherit; }
+  select, input[type=text], input[type=number], input[type=datetime-local] {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+  }
+  button { cursor: pointer; border: none; border-radius: 999px; padding: 8px 16px; background: var(--green); color: var(--card); font-weight: 600; }
+  button.ghost { background: transparent; color: var(--green); padding: 6px 10px; }
+  button.danger { background: transparent; color: var(--red); }
+  .addbar { display: flex; gap: 8px; margin-bottom: 16px; }
+  .addbar input { flex: 1; padding: 10px 14px; border-radius: 12px; }
+  .row {
+    display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 10px 12px; margin: 6px 0;
+  }
+  .row.urgent { background: var(--red-soft); border-color: transparent; box-shadow: inset 4px 0 0 var(--red); }
+  .row.dragging { opacity: .4; }
+  .row.over { outline: 2px dashed var(--green); }
+  .row .body { flex: 1; min-width: 0; cursor: pointer; }
+  .row .title { word-wrap: break-word; }
+  .row .meta { font-size: 12.5px; color: var(--muted); }
+  .row.urgent .meta { color: var(--red); }
+  .row .meta.bold { font-weight: 700; }
+  .handle { cursor: grab; color: var(--muted); user-select: none; font-size: 18px; padding: 0 4px; }
+  input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--green); cursor: pointer; flex: none; }
+  .icon { background: none; color: var(--muted); padding: 4px 8px; font-size: 16px; }
+  .section { display: flex; align-items: center; margin: 22px 4px 4px; color: var(--muted); font-weight: 600; font-size: 14px; }
+  .section span { flex: 1; }
+  .plain { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
+  .plain .body { flex: 1; color: var(--muted); cursor: pointer; }
+  .done .title { text-decoration: line-through; color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+  .status { font-size: 12px; color: var(--muted); }
+  .center { max-width: 420px; margin: 12vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 28px; }
+  .center h1 { margin-top: 0; }
+  .center input { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 16px; margin: 12px 0; }
+  .err { color: var(--red); font-size: 13px; min-height: 18px; }
+  dialog { border: none; border-radius: 20px; padding: 24px; width: min(440px, 92vw); background: var(--card); color: var(--text); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog h2 { margin-top: 0; }
+  dialog label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 4px; }
+  dialog input[type=text] { width: 100%; }
+  dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 22px; }
+  dialog .actions .left { margin-right: auto; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- Tela do código secreto -->
+<div id="codeScreen" class="center hidden">
+  <h1>🥝 KiwiList</h1>
+  <p>No celular, toque no ícone de nuvem ☁️ no topo do app e copie o código que aparece. Digite-o aqui:</p>
+  <input id="codeInput" placeholder="ABCD-EFGH-JKLM-NPQR-STUV-WXYZ" autocomplete="off" spellcheck="false">
+  <div id="codeErr" class="err"></div>
+  <button id="codeBtn">Abrir minhas tarefas</button>
+  <p class="hint">O código fica salvo neste navegador. Não compartilhe: quem tiver ele pode ver e editar suas tarefas.</p>
+</div>
+
+<!-- Lista -->
+<main id="app" class="hidden">
+  <header>
+    <div>
+      <h1>KiwiList</h1>
+      <div class="sub" id="summary"></div>
+    </div>
+    <div class="spacer"></div>
+    <div style="text-align:right">
+      <label class="status">Vermelho quando faltar
+        <select id="alertSel"></select>
+      </label>
+      <div class="status"><span id="status">Conectando…</span> · <a href="#" id="switchCode" class="status">trocar código</a></div>
+    </div>
+  </header>
+
+  <div class="addbar">
+    <input id="quickAdd" type="text" placeholder="Nova tarefa… (Enter para adicionar)">
+    <button id="moreAdd" title="Adicionar com prazo, repetição ou dependência">+ Detalhes</button>
+  </div>
+
+  <div id="pending"></div>
+  <div id="waitingWrap"></div>
+  <div id="doneWrap"></div>
+</main>
+
+<!-- Criar / editar -->
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h2 id="dlgTitle">Nova tarefa</h2>
+    <input id="fTitle" type="text" placeholder="Título" required>
+    <label>Prazo (opcional)</label>
+    <input id="fDeadline" type="datetime-local">
+    <button type="button" class="ghost" id="fClearDeadline">limpar prazo</button>
+    <div id="recWrap">
+      <label>Repetir</label>
+      <select id="fRec">
+        <option value="">Não</option>
+        <option value="DAILY">Diária</option>
+        <option value="WEEKLY">Semanal</option>
+        <option value="BIWEEKLY">Quinzenal</option>
+        <option value="MONTHLY">Mensal</option>
+        <option value="YEARLY">Anual</option>
+      </select>
+      <div id="leadWrap">
+        <label>Aparecer na lista quantos dias antes</label>
+        <input id="fLead" type="number" min="0" max="60" value="7">
+      </div>
+    </div>
+    <div id="depWrap">
+      <label>Depende de (opcional)</label>
+      <select id="fDep"></select>
+      <div class="hint">Esta tarefa só aparece depois que a escolhida for concluída.</div>
+    </div>
+    <div class="actions">
+      <button type="button" class="danger left" id="dlgDelete">Excluir</button>
+      <button type="button" class="ghost" id="dlgCancel">Cancelar</button>
+      <button type="submit" id="dlgSave">Salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Script comum (não módulo): funciona abrindo a página direto do disco (file://). -->
+<script src="firebase-config.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+  getFirestore, doc, collection, getDoc, onSnapshot, writeBatch, setDoc,
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+// Configuração do Firebase: vem de firebase-config.js (fora do git), carregado acima.
+const FIREBASE_CONFIG = window.FIREBASE_CONFIG ?? {};
+
+const configured = !!(FIREBASE_CONFIG.projectId && FIREBASE_CONFIG.apiKey);
+const db = configured ? getFirestore(initializeApp(FIREBASE_CONFIG)) : null;
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const HOUR = 3600000;
+const $ = (id) => document.getElementById(id);
+
+let code = localStorage.getItem("kiwiCode");
+let tasks = [];
+let alertHours = 24;
+let unsub = [];
+let showWaiting = false;
+let editing = null;      // tarefa sendo editada (null = nova)
+
+// ===================== Regras (iguais às do app) =====================
+const isUrgent = (t, now) => t.deadline != null && t.deadline - now < alertHours * HOUR;
+const isOverdue = (t, now) => t.deadline != null && t.deadline < now;
+function visibleFrom(t) {
+  if (!t.recurrence || t.deadline == null) return null;
+  const d = new Date(t.deadline);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - t.leadDays).getTime();
+}
+const byIdOf = (list) => new Map(list.map((t) => [t.id, t]));
+const isBlocked = (t, byId) => t.dependsOn != null && byId.has(t.dependsOn) && !byId.get(t.dependsOn).done;
+const isVisible = (t, now, byId) => !isBlocked(t, byId) && (visibleFrom(t) == null || now >= visibleFrom(t));
+
+function displayOrder(now) {
+  const byId = byIdOf(tasks);
+  const vis = tasks.filter((t) => !t.done && isVisible(t, now, byId));
+  const urgent = vis.filter((t) => isUrgent(t, now)).sort((a, b) => a.deadline - b.deadline);
+  const normal = vis.filter((t) => !isUrgent(t, now)).sort((a, b) => a.position - b.position);
+  return [...urgent, ...normal];
+}
+function waiting(now) {
+  const byId = byIdOf(tasks);
+  return tasks.filter((t) => !t.done && !isVisible(t, now, byId))
+    .sort((a, b) => (visibleFrom(a) ?? Infinity) - (visibleFrom(b) ?? Infinity));
+}
+function dependencyCandidates(self) {
+  const byId = byIdOf(tasks);
+  const dependsOnSelf = (t) => {
+    const seen = new Set();
+    for (let cur = t; cur && !seen.has(cur.id); cur = byId.get(cur.dependsOn)) {
+      seen.add(cur.id);
+      if (cur.id === self) return true;
+    }
+    return false;
+  };
+  return tasks.filter((t) => !t.done && !t.recurrence && t.id !== self && (self == null || !dependsOnSelf(t)))
+    .sort((a, b) => a.position - b.position);
+}
+function nextOccurrence(t, now) {
+  let d = new Date(t.deadline);
+  const anchor = t.anchorDay ?? d.getDate();
+  const withDay = (y, m, day) => {
+    const len = new Date(y, m + 1, 0).getDate();
+    return new Date(y, m, Math.min(day, len), d.getHours(), d.getMinutes(), d.getSeconds());
+  };
+  do {
+    switch (t.recurrence) {
+      case "DAILY": d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, d.getHours(), d.getMinutes()); break;
+      case "WEEKLY": d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7, d.getHours(), d.getMinutes()); break;
+      case "BIWEEKLY": d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 14, d.getHours(), d.getMinutes()); break;
+      case "MONTHLY": d = withDay(d.getFullYear(), d.getMonth() + 1, anchor); break;
+      case "YEARLY": d = withDay(d.getFullYear() + 1, d.getMonth(), d.getDate()); break;
+      default: return null;
+    }
+  } while (d.getTime() <= now);
+  return d.getTime();
+}
+const nextPosition = () => Math.max(-1, ...tasks.filter((t) => !t.done).map((t) => t.position)) + 1;
+function newId() {
+  const fromClock = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  return Math.max(fromClock, Math.max(0, ...tasks.map((t) => t.id)) + 1);
+}
+
+// ===================== Textos =====================
+const WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const pad = (n) => String(n).padStart(2, "0");
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+function absolute(ms, now = Date.now()) {
+  const d = new Date(ms), today = new Date(now);
+  const shift = (n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  let day;
+  if (sameDay(d, today)) day = "Hoje";
+  else if (sameDay(d, shift(1))) day = "Amanhã";
+  else if (sameDay(d, shift(-1))) day = "Ontem";
+  else if (d.getFullYear() === today.getFullYear()) day = `${WEEK[d.getDay()]} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  else day = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return `${day} ${time}`;
+}
+function duration(ms) {
+  const min = Math.floor(ms / 60000), h = Math.floor(min / 60);
+  if (min < 60) return `${Math.max(1, min)} min`;
+  if (h < 48) return `${h}h`;
+  return `${Math.floor(h / 24)} dias`;
+}
+const relative = (ms, now) => ms - now < 0 ? `atrasada há ${duration(now - ms)}` : `em ${duration(ms - now)}`;
+function recurrenceText(t) {
+  const d = new Date(t.deadline);
+  switch (t.recurrence) {
+    case "DAILY": return "Todo dia";
+    case "WEEKLY": return `Toda semana (${WEEK[d.getDay()].toLowerCase()})`;
+    case "BIWEEKLY": return `A cada 2 semanas (${WEEK[d.getDay()].toLowerCase()})`;
+    case "MONTHLY": return `Todo mês, dia ${t.anchorDay ?? d.getDate()}`;
+    case "YEARLY": return `Todo ano, ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  }
+  return "";
+}
+const shortDate = (ms) => { const d = new Date(ms); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`; };
+
+// ===================== Nuvem =====================
+const listRef = () => doc(db, "lists", code);
+const tasksCol = () => collection(db, "lists", code, "tasks");
+const taskRef = (id) => doc(db, "lists", code, "tasks", String(id));
+function toDoc(t) {
+  return {
+    id: t.id, title: t.title, position: t.position, deadline: t.deadline ?? null, done: !!t.done,
+    completedAt: t.completedAt ?? null, recurrence: t.recurrence ?? null, anchorDay: t.anchorDay ?? null,
+    leadDays: t.leadDays ?? 7, dependsOn: t.dependsOn ?? null,
+  };
+}
+function fromDoc(d) {
+  const x = d.data();
+  return {
+    id: x.id ?? Number(d.id), title: x.title ?? "", position: x.position ?? 0, deadline: x.deadline ?? null,
+    done: !!x.done, completedAt: x.completedAt ?? null, recurrence: x.recurrence ?? null,
+    anchorDay: x.anchorDay ?? null, leadDays: x.leadDays ?? 7, dependsOn: x.dependsOn ?? null,
+  };
+}
+/** Grava várias tarefas de uma vez (atualiza a tela na hora, mesmo antes da nuvem responder). */
+async function save(changed = [], removed = []) {
+  const batch = writeBatch(db);
+  changed.forEach((t) => batch.set(taskRef(t.id), toDoc(t)));
+  removed.forEach((t) => batch.delete(taskRef(t.id)));
+  try { await batch.commit(); } catch (e) { alert("Não foi possível salvar: " + e.message); }
+}
+
+// ===================== Ações =====================
+function setDone(t, done) {
+  const now = Date.now();
+  if (done && t.recurrence) {
+    const copy = { ...t, id: newId(), done: true, completedAt: now, recurrence: null, anchorDay: null };
+    const advanced = { ...t, deadline: nextOccurrence(t, now), position: nextPosition() };
+    return save([advanced, copy]);
+  }
+  if (done) return save([{ ...t, done: true, completedAt: now }]);
+  return save([{ ...t, done: false, completedAt: null, position: nextPosition() }]);
+}
+function remove(t) {
+  const freed = tasks.filter((x) => x.dependsOn === t.id).map((x) => ({ ...x, dependsOn: null }));
+  return save(freed, [t]);
+}
+function addQuick(title) {
+  return save([{ id: newId(), title: title.trim(), position: nextPosition(), deadline: null, done: false,
+    completedAt: null, recurrence: null, anchorDay: null, leadDays: 7, dependsOn: null }]);
+}
+async function reorder(orderedIds) {
+  const changed = [];
+  orderedIds.forEach((id, i) => {
+    const t = tasks.find((x) => x.id === id);
+    if (t && t.position !== i) changed.push({ ...t, position: i });
+  });
+  if (changed.length) await save(changed);
+}
+
+// ===================== Tela =====================
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  Object.entries(props).forEach(([k, v]) => {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
+  });
+  children.flat().forEach((c) => c != null && e.append(c));
+  return e;
+}
+
+let dragId = null;
+function render() {
+  const now = Date.now();
+  const pending = displayOrder(now);
+  const byId = byIdOf(tasks);
+  const unlocks = new Map();
+  tasks.filter((t) => !t.done && t.dependsOn != null)
+    .forEach((t) => unlocks.set(t.dependsOn, (unlocks.get(t.dependsOn) ?? 0) + 1));
+  const urgentCount = pending.filter((t) => isUrgent(t, now)).length;
+
+  $("summary").replaceChildren(
+    pending.length === 0 ? "Nada pendente" : pending.length === 1 ? "1 tarefa pendente" : `${pending.length} tarefas pendentes`,
+    urgentCount ? el("span", { class: "urgent" }, ` · ${urgentCount} urgente${urgentCount > 1 ? "s" : ""}`) : "",
+  );
+
+  // Pendentes
+  const box = $("pending");
+  box.replaceChildren();
+  if (!pending.length) box.append(el("div", { class: "empty" }, "Nenhuma tarefa pendente."));
+  pending.forEach((t) => {
+    const urgent = isUrgent(t, now);
+    const meta = [];
+    if (t.deadline != null) {
+      meta.push(el("div", { class: "meta" + (isOverdue(t, now) ? " bold" : "") }, `⏰ ${absolute(t.deadline, now)} · ${relative(t.deadline, now)}`));
+      if (t.recurrence) meta.push(el("div", { class: "meta" }, `🔁 ${recurrenceText(t)}`));
+    }
+    const n = unlocks.get(t.id);
+    if (n) meta.push(el("div", { class: "meta" }, n === 1 ? "🔗 Libera 1 tarefa" : `🔗 Libera ${n} tarefas`));
+
+    const row = el("div", { class: "row" + (urgent ? " urgent" : ""), draggable: urgent ? false : "true" },
+      el("input", { type: "checkbox", title: "Concluir", onchange: () => setDone(t, true) }),
+      el("div", { class: "body", onclick: () => openDialog(t) }, el("div", { class: "title" }, t.title), meta),
+      urgent ? null : el("span", { class: "handle", title: "Arraste para reordenar" }, "⠿"),
+    );
+    if (!urgent) {
+      row.addEventListener("dragstart", () => { dragId = t.id; row.classList.add("dragging"); });
+      row.addEventListener("dragend", () => { dragId = null; row.classList.remove("dragging"); });
+      row.addEventListener("dragover", (e) => { if (dragId != null && dragId !== t.id) { e.preventDefault(); row.classList.add("over"); } });
+      row.addEventListener("dragleave", () => row.classList.remove("over"));
+      row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        row.classList.remove("over");
+        const ids = pending.map((x) => x.id);
+        const from = ids.indexOf(dragId), to = ids.indexOf(t.id);
+        if (from < 0 || to < 0) return;
+        ids.splice(to, 0, ids.splice(from, 1)[0]);
+        reorder(ids);
+      });
+    }
+    box.append(row);
+  });
+
+  // Em espera
+  const wait = waiting(now);
+  const ww = $("waitingWrap");
+  ww.replaceChildren();
+  if (wait.length) {
+    ww.append(el("div", { class: "section" }, el("span", {}, `Em espera (${wait.length})`),
+      el("button", { class: "ghost", onclick: () => { showWaiting = !showWaiting; render(); } }, showWaiting ? "Ocultar" : "Mostrar")));
+    if (showWaiting) wait.forEach((t) => {
+      const parts = [];
+      const parent = t.dependsOn != null ? byId.get(t.dependsOn) : null;
+      if (parent && !parent.done) parts.push(`🔗 Depois de: ${parent.title}`);
+      if (visibleFrom(t) != null) parts.push(`Aparece em ${shortDate(visibleFrom(t))}`);
+      if (t.deadline != null) {
+        parts.push(`vence ${absolute(t.deadline, now)}`);
+        if (t.recurrence) parts.push(`🔁 ${recurrenceText(t)}`);
+      }
+      ww.append(el("div", { class: "plain" },
+        el("div", { class: "body", onclick: () => openDialog(t) }, el("div", {}, t.title), el("div", { class: "meta" }, parts.join(" · "))),
+        el("button", { class: "icon", title: "Excluir", onclick: () => remove(t) }, "🗑")));
+    });
+  }
+
+  // Concluídas
+  const done = tasks.filter((t) => t.done).sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
+  const dw = $("doneWrap");
+  dw.replaceChildren();
+  if (done.length) {
+    dw.append(el("div", { class: "section" }, el("span", {}, `Concluídas (${done.length})`),
+      el("button", { class: "ghost", onclick: () => save([], done) }, "Limpar")));
+    done.forEach((t) => dw.append(el("div", { class: "plain done" },
+      el("input", { type: "checkbox", checked: true, title: "Desmarcar", onchange: () => setDone(t, false) }),
+      el("div", { class: "body title" }, t.title),
+      el("button", { class: "icon", title: "Excluir", onclick: () => remove(t) }, "🗑"))));
+  }
+}
+
+// ===================== Diálogo =====================
+const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function refreshDialog() {
+  const hasDeadline = !!$("fDeadline").value;
+  if (!hasDeadline) $("fRec").value = "";
+  $("recWrap").classList.toggle("hidden", !hasDeadline);
+  $("fClearDeadline").classList.toggle("hidden", !hasDeadline);
+  $("leadWrap").classList.toggle("hidden", !$("fRec").value);
+  $("depWrap").classList.toggle("hidden", !!$("fRec").value);
+}
+function openDialog(t = null) {
+  editing = t;
+  $("dlgTitle").textContent = t ? "Editar tarefa" : "Nova tarefa";
+  $("fTitle").value = t ? t.title : $("quickAdd").value;
+  $("fDeadline").value = t?.deadline != null ? toLocalInput(t.deadline) : "";
+  $("fRec").value = t?.recurrence ?? "";
+  $("fLead").value = t?.leadDays ?? 7;
+  const dep = $("fDep");
+  dep.replaceChildren(el("option", { value: "" }, "Nenhuma"),
+    ...dependencyCandidates(t?.id ?? null).map((c) => el("option", { value: c.id }, c.title)));
+  dep.value = t?.dependsOn != null ? String(t.dependsOn) : "";
+  $("dlgDelete").classList.toggle("hidden", !t);
+  refreshDialog();
+  $("dlg").showModal();
+  $("fTitle").focus();
+}
+$("fDeadline").addEventListener("change", refreshDialog);
+$("fRec").addEventListener("change", refreshDialog);
+$("fClearDeadline").addEventListener("click", () => { $("fDeadline").value = ""; refreshDialog(); });
+$("dlgCancel").addEventListener("click", () => $("dlg").close());
+$("dlgDelete").addEventListener("click", () => { if (editing) remove(editing); $("dlg").close(); });
+$("dlgForm").addEventListener("submit", () => {
+  const title = $("fTitle").value.trim();
+  if (!title) return;
+  const deadline = $("fDeadline").value ? new Date($("fDeadline").value).getTime() : null;
+  const recurrence = deadline != null && $("fRec").value ? $("fRec").value : null;
+  const leadDays = Math.min(60, Math.max(0, parseInt($("fLead").value, 10) || 0));
+  let dependsOn = !recurrence && $("fDep").value ? Number($("fDep").value) : null;
+  if (editing && dependsOn === editing.id) dependsOn = null;
+  const fields = { title, deadline, recurrence, anchorDay: deadline != null ? new Date(deadline).getDate() : null, leadDays, dependsOn };
+  if (editing) save([{ ...editing, ...fields }]);
+  else {
+    save([{ id: newId(), position: nextPosition(), done: false, completedAt: null, ...fields }]);
+    $("quickAdd").value = "";
+  }
+});
+
+// ===================== Início =====================
+[1, 2, 3, 6, 12, 24, 48, 72, 168].forEach((h) =>
+  $("alertSel").append(el("option", { value: h }, h === 168 ? "1 semana" : `${h}h`)));
+$("alertSel").addEventListener("change", () => setDoc(listRef(), { alertHours: Number($("alertSel").value) }, { merge: true }));
+
+$("quickAdd").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.value.trim()) { addQuick(e.target.value); e.target.value = ""; }
+});
+$("moreAdd").addEventListener("click", () => openDialog(null));
+$("switchCode").addEventListener("click", (e) => { e.preventDefault(); localStorage.removeItem("kiwiCode"); location.reload(); });
+
+const normalize = (s) => s.toUpperCase().split("").filter((c) => ALPHABET.includes(c)).join("");
+$("codeInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("codeBtn").click(); });
+$("codeBtn").addEventListener("click", async () => {
+  const c = normalize($("codeInput").value);
+  $("codeErr").textContent = "";
+  if (c.length !== 24) { $("codeErr").textContent = "O código tem 24 letras e números."; return; }
+  $("codeBtn").disabled = true;
+  try {
+    const snap = await getDoc(doc(db, "lists", c));
+    if (!snap.exists()) { $("codeErr").textContent = "Código não encontrado. Confira no celular."; return; }
+    localStorage.setItem("kiwiCode", c);
+    code = c;
+    start();
+  } catch (e) {
+    $("codeErr").textContent = "Erro ao conectar: " + e.message;
+  } finally {
+    $("codeBtn").disabled = false;
+  }
+});
+
+function start() {
+  $("codeScreen").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  unsub.forEach((u) => u());
+  unsub = [
+    onSnapshot(tasksCol(), { includeMetadataChanges: true }, (snap) => {
+      tasks = snap.docs.map(fromDoc);
+      $("status").textContent = snap.metadata.fromCache ? "⚠️ sem conexão" : "✓ sincronizado";
+      render();
+    }, (e) => { $("status").textContent = "erro: " + e.message; }),
+    onSnapshot(listRef(), (snap) => {
+      const h = snap.get("alertHours");
+      if (h) { alertHours = h; $("alertSel").value = String(h); render(); }
+    }),
+  ];
+  setInterval(render, 30000);
+}
+
+if (!configured) {
+  document.body.innerHTML = "<div class='center'><h1>🥝 KiwiList</h1><p>Configuração do Firebase não encontrada. " +
+    "Copie <b>firebase-config.example.js</b> para <b>firebase-config.js</b> (na mesma pasta desta página) e preencha os dados do projeto.</p></div>";
+} else if (code) {
+  start();
+} else {
+  $("codeScreen").classList.remove("hidden");
+}
+</script>
+</body>
+</html>

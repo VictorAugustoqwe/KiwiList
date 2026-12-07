@@ -1,0 +1,92 @@
+# 🥝 KiwiList
+
+Lista de tarefas para Android com widget na tela inicial e sincronização opcional com o PC.
+
+## Funcionalidades
+
+- **Ordem por arrastar**: a prioridade é a posição na lista; segure e arraste para reordenar.
+- **Prazos**: tarefas com prazo ficam **vermelhas** quando faltam menos de X horas (padrão 24h, ajustável no ⏰ do topo) e sobem para o início da lista.
+- **Tarefas recorrentes**: diária, semanal, quinzenal, mensal ou anual. Ao concluir, a tarefa pula para a próxima data e só reaparece na lista N dias antes (padrão 7).
+- **Tarefas condicionais**: uma tarefa pode depender de outra e só aparece depois que a outra for concluída.
+- **Widget**: mostra as tarefas pendentes e permite concluí-las direto da tela inicial.
+- **Sincronização com o PC** (opcional): veja e edite as tarefas no navegador, sem login, via Firebase Firestore (plano gratuito).
+
+## Estrutura
+
+```
+app/                          App Android (Kotlin + Jetpack Compose + Glance)
+  src/main/java/com/kiwilist/
+    data/                     Tarefas, regras de prazo/recorrência, armazenamento e sincronização
+    ui/                       Telas e diálogos
+    widget/                   Widget da tela inicial
+pc/KiwiList.html              Página para usar no PC (abre direto do disco, sem servidor)
+firestore.rules               Regras de segurança do Firestore
+```
+
+## Arquivos que ficam FORA do git
+
+Alguns arquivos têm dados sensíveis ou específicos de cada pessoa e estão no `.gitignore`.
+Quem clonar o projeto precisa criá-los a partir dos modelos:
+
+| Arquivo (ignorado) | Modelo | Para que serve | Obrigatório? |
+|---|---|---|---|
+| `firebase.properties` | `firebase.properties.example` | Projeto Firebase usado pelo app | Não: sem ele o app funciona, só sem sincronização |
+| `pc/firebase-config.js` | `pc/firebase-config.example.js` | Projeto Firebase usado pela página do PC | Só para usar a página |
+| `keystore.properties` + `*.jks` | — (veja abaixo) | Chave que assina o APK de release | Só para gerar o APK de release |
+| `local.properties` | — (criado pelo Android Studio) | Caminho do Android SDK | Automático |
+
+> ⚠️ **Guarde uma cópia da chave `.jks` e da senha em lugar seguro.** Ela não vai para o
+> GitHub. Sem ela não é possível gerar atualizações que o Android aceite instalar por cima
+> do app já instalado (seria preciso desinstalar e perder os dados).
+
+## Como compilar
+
+1. Instale o [Android Studio](https://developer.android.com/studio) e abra esta pasta.
+2. (Opcional) Configure a sincronização — veja abaixo.
+3. Para testar: botão ▶ Run no Android Studio (gera a versão debug, sem precisar de chave).
+4. Para gerar o APK de release assinado:
+   - Crie uma chave: no Android Studio, *Build → Generate Signed App Bundle or APK → APK → Create new...*
+   - Crie `keystore.properties` na raiz:
+     ```properties
+     storeFile=kiwilist-release.jks
+     storePassword=SUA_SENHA
+     keyAlias=kiwilist
+     keyPassword=SUA_SENHA
+     ```
+   - Rode `.\gradlew.bat assembleRelease`. O APK sai em `app/build/outputs/apk/release/`.
+
+## Configurar a sincronização com o PC
+
+1. Em [console.firebase.google.com](https://console.firebase.google.com), crie um projeto (o Google Analytics pode ficar desativado).
+2. *Criação → Firestore Database → Criar banco de dados* (edição Standard, modo produção, qualquer local).
+3. Na aba **Regras** do Firestore, cole o conteúdo de [`firestore.rules`](firestore.rules) e publique.
+4. *Configurações do projeto → Seus apps → Web `</>`*: registre um app e copie `apiKey`, `projectId` e `appId`.
+5. Preencha esses três valores em:
+   - `firebase.properties` (copie de `firebase.properties.example`) — usado pelo app;
+   - `pc/firebase-config.js` (copie de `pc/firebase-config.example.js`) — usado pela página.
+6. Compile e instale o app.
+
+### Usar
+
+- **No celular**: toque na nuvem ☁️ no topo → *Ligar sincronização*. Aparece um código secreto de 24 caracteres.
+- **No PC**: abra `pc/KiwiList.html` no navegador (clique duplo) e digite o código. O navegador lembra dele.
+  Se mover a página de lugar, leve o `firebase-config.js` junto, na mesma pasta.
+- **Celular novo**: *☁️ → Já tenho um código*. As tarefas do aparelho são substituídas pelas da nuvem.
+
+## Segurança
+
+- **Não há login**: o código secreto é o "endereço" da sua lista. Quem tem o código vê e edita
+  as tarefas; quem não tem não consegue lê-las nem descobrir que existem — as regras do
+  Firestore não permitem listar os códigos. Não compartilhe o código.
+- **A configuração do Firebase não é uma senha**: ela só identifica o projeto e vai dentro do
+  APK e da página. Ela fica fora do git por cuidado, mas quem a tiver só consegue criar listas
+  novas (gastando a cota gratuita), nunca ler as suas. No plano gratuito (Spark) não há
+  cobrança: se a cota acabar, a sincronização para até o dia seguinte.
+- **O que realmente precisa de sigilo**: a chave de assinatura (`.jks` + `keystore.properties`)
+  e o seu código de sincronização.
+
+## Funcionamento offline
+
+O app guarda tudo no próprio celular e funciona sem internet; as alterações são enviadas
+quando a conexão volta. Com o app fechado, ele busca mudanças feitas no PC a cada ~30 minutos
+(para manter o widget atualizado).

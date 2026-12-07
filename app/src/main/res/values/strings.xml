@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">KiwiList</string>
+    <string name="widget_name">KiwiList</string>
+    <string name="widget_description">Suas tarefas pendentes, em ordem de prioridade</string>
+</resources>
