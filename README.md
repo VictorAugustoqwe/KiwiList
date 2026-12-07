@@ -10,6 +10,7 @@ Lista de tarefas para Android com widget na tela inicial e sincronização opcio
 - **Tarefas condicionais**: uma tarefa pode depender de outra e só aparece depois que a outra for concluída.
 - **Widget**: mostra as tarefas pendentes e permite concluí-las direto da tela inicial.
 - **Sincronização com o PC** (opcional): veja e edite as tarefas no navegador, sem login, via Firebase Firestore (plano gratuito).
+- **Página do PC também sem Firebase**: dá para usar a página como lista independente, salva no navegador.
 
 ## Estrutura
 
@@ -75,6 +76,11 @@ Quem clonar o projeto precisa criá-los a partir dos modelos:
 
   Os dois ficam salvos só naquele navegador. Para trocar: links *trocar código* e
   *trocar configuração do Firebase* na própria página.
+- **Usar no PC sem Firebase**: na primeira tela da página, clique em **Usar sem sincronizar**.
+  As tarefas ficam salvas só naquele navegador (aviso "💾 salvo só neste navegador" no topo).
+  ⚠️ Limpar os dados de navegação apaga a lista, e cada navegador tem a sua.
+  Para sincronizar depois: link **ligar sincronização** → cole a configuração do Firebase →
+  **Criar nova lista** — as tarefas do navegador vão para a nuvem junto.
 - **Começar pelo PC** (sem celular): na tela do código, clique em **Criar nova lista**. A página
   mostra o código (também disponível depois em *ver código*). Para usar no celular:
   *☁️ → Já tenho um código*.

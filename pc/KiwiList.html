@@ -87,11 +87,19 @@
   <div id="configErr" class="err"></div>
   <button id="configBtn">Continuar</button>
   <p class="hint">Fica salva só neste navegador; nada é enviado para o site.</p>
+  <hr style="border: none; border-top: 1px solid var(--line); margin: 20px 0">
+  <p><b>Não tem Firebase?</b> Use a lista só neste navegador. Dá para ligar a sincronização depois
+    sem perder as tarefas.</p>
+  <button class="ghost localBtn" style="border: 1px solid var(--green)">Usar sem sincronizar</button>
 </div>
 
 <!-- Tela do código secreto -->
 <div id="codeScreen" class="center hidden">
   <h1>🥝 KiwiList</h1>
+  <p id="localNote" class="hidden" style="background: var(--green-soft); padding: 10px 12px; border-radius: 10px">
+    Você está usando sem sincronizar. <b>Criar nova lista</b> leva as <span id="localCount">0</span>
+    tarefa(s) deste navegador para a nuvem. Entrar com um código existente abre aquela lista; as
+    tarefas deste navegador continuam guardadas aqui, mas não entram nela.</p>
   <p>No celular, toque no ícone de nuvem ☁️ no topo do app e copie o código que aparece. Digite-o aqui:</p>
   <input id="codeInput" placeholder="ABCD-EFGH-JKLM-NPQR-STUV-WXYZ" autocomplete="off" spellcheck="false">
   <div id="codeErr" class="err"></div>
@@ -104,6 +112,7 @@
     (☁️ → Ligar sincronização): ao conectar o celular a uma lista criada aqui, as tarefas dele são
     substituídas pelas desta lista.</p>
   <p class="hint" id="forgetConfigWrap"><a href="#" id="forgetConfig">trocar configuração do Firebase</a></p>
+  <p class="hint"><a href="#" class="localBtn">usar sem sincronizar (salvar só neste navegador)</a></p>
 </div>
 
 <!-- Lista -->
@@ -118,7 +127,9 @@
       <label class="status">Vermelho quando faltar
         <select id="alertSel"></select>
       </label>
-      <div class="status"><span id="status">Conectando…</span> · <a href="#" id="showCode" class="status">ver código</a> · <a href="#" id="switchCode" class="status">trocar código</a></div>
+      <div class="status"><span id="status">Conectando…</span>
+        <span id="cloudLinks">· <a href="#" id="showCode" class="status">ver código</a> · <a href="#" id="switchCode" class="status">trocar código</a></span>
+        <span id="localLinks" class="hidden">· <a href="#" id="enableSync" class="status">ligar sincronização</a></span></div>
     </div>
   </header>
 
@@ -210,6 +221,8 @@ const HOUR = 3600000;
 const $ = (id) => document.getElementById(id);
 
 let code = localStorage.getItem("kiwiCode");
+/** "cloud" = sincronizado pelo Firestore; "local" = salvo só neste navegador. */
+let mode = localStorage.getItem("kiwiMode") === "local" ? "local" : "cloud";
 let tasks = [];
 let alertHours = 24;
 let unsub = [];
@@ -335,6 +348,15 @@ function fromDoc(d) {
 }
 /** Grava várias tarefas de uma vez (atualiza a tela na hora, mesmo antes da nuvem responder). */
 async function save(changed = [], removed = []) {
+  if (mode === "local") {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    changed.forEach((t) => byId.set(t.id, toDoc(t)));
+    removed.forEach((t) => byId.delete(t.id));
+    tasks = [...byId.values()];
+    saveLocal();
+    render();
+    return;
+  }
   const batch = writeBatch(db);
   changed.forEach((t) => batch.set(taskRef(t.id), toDoc(t)));
   removed.forEach((t) => batch.delete(taskRef(t.id)));
@@ -519,7 +541,11 @@ $("dlgForm").addEventListener("submit", () => {
 // ===================== Início =====================
 [1, 2, 3, 6, 12, 24, 48, 72, 168].forEach((h) =>
   $("alertSel").append(el("option", { value: h }, h === 168 ? "1 semana" : `${h}h`)));
-$("alertSel").addEventListener("change", () => setDoc(listRef(), { alertHours: Number($("alertSel").value) }, { merge: true }));
+$("alertSel").addEventListener("change", () => {
+  const h = Number($("alertSel").value);
+  if (mode === "local") { alertHours = h; saveLocal(); render(); }
+  else setDoc(listRef(), { alertHours: h }, { merge: true });
+});
 
 $("quickAdd").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.target.value.trim()) { addQuick(e.target.value); e.target.value = ""; }
@@ -539,7 +565,7 @@ $("codeBtn").addEventListener("click", async () => {
     if (!snap.exists()) { $("codeErr").textContent = "Código não encontrado. Confira no celular."; return; }
     localStorage.setItem("kiwiCode", c);
     code = c;
-    start();
+    start(); // as tarefas locais, se houver, continuam guardadas em kiwiLocalTasks
   } catch (e) {
     $("codeErr").textContent = "Erro ao conectar: " + e.message;
   } finally {
@@ -569,11 +595,20 @@ $("createBtn").addEventListener("click", async () => {
   $("createBtn").disabled = true;
   try {
     const c = newCode();
-    await setDoc(doc(db, "lists", c), { alertHours: 24, createdAt: Date.now() });
+    // Vindo do modo local, as tarefas deste navegador vão junto para a lista nova.
+    const fromLocal = mode === "local" ? loadLocal() : { tasks: [], alertHours: 24 };
+    await setDoc(doc(db, "lists", c), { alertHours: fromLocal.alertHours, createdAt: Date.now() });
+    for (let i = 0; i < fromLocal.tasks.length; i += 450) {
+      const batch = writeBatch(db);
+      fromLocal.tasks.slice(i, i + 450).forEach((t) => batch.set(doc(db, "lists", c, "tasks", String(t.id)), toDoc(t)));
+      await batch.commit();
+    }
+    // Já estão na nuvem: a cópia local não é mais necessária.
+    if (mode === "local") localStorage.removeItem("kiwiLocalTasks");
     localStorage.setItem("kiwiCode", c);
     code = c;
     start();
-    showCodeDialog("Lista criada!");
+    showCodeDialog(fromLocal.tasks.length ? `Lista criada com ${fromLocal.tasks.length} tarefa(s)!` : "Lista criada!");
   } catch (e) {
     $("codeErr").textContent = "Não foi possível criar a lista: " + e.message;
   } finally {
@@ -581,9 +616,72 @@ $("createBtn").addEventListener("click", async () => {
   }
 });
 
-function start() {
-  $("codeScreen").classList.add("hidden");
+function showApp() {
+  ["configScreen", "codeScreen"].forEach((id) => $(id).classList.add("hidden"));
   $("app").classList.remove("hidden");
+  $("cloudLinks").classList.toggle("hidden", mode === "local");
+  $("localLinks").classList.toggle("hidden", mode !== "local");
+}
+let ticking = false;
+function startTicking() {
+  if (!ticking) { ticking = true; setInterval(render, 30000); }
+}
+
+// ----- Modo local: tarefas guardadas no navegador (localStorage) -----
+function loadLocal() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem("kiwiLocalTasks")) ?? []; } catch { list = []; }
+  return { tasks: list, alertHours: Number(localStorage.getItem("kiwiLocalAlert")) || 24 };
+}
+function saveLocal() {
+  localStorage.setItem("kiwiLocalTasks", JSON.stringify(tasks));
+  localStorage.setItem("kiwiLocalAlert", String(alertHours));
+}
+function startLocal() {
+  unsub.forEach((u) => u());
+  unsub = [];
+  mode = "local";
+  localStorage.setItem("kiwiMode", "local");
+  ({ tasks, alertHours } = loadLocal());
+  $("alertSel").value = String(alertHours);
+  $("status").textContent = "💾 salvo só neste navegador";
+  showApp();
+  render();
+  startTicking();
+}
+// Outra aba do mesmo navegador mudou a lista local: atualiza esta também.
+window.addEventListener("storage", (e) => {
+  if (mode === "local" && (e.key === "kiwiLocalTasks" || e.key === "kiwiLocalAlert")) {
+    ({ tasks, alertHours } = loadLocal());
+    $("alertSel").value = String(alertHours);
+    render();
+  }
+});
+document.querySelectorAll(".localBtn").forEach((b) =>
+  b.addEventListener("click", (e) => { e.preventDefault(); startLocal(); }));
+/** "ligar sincronização" a partir do modo local. */
+$("enableSync").addEventListener("click", (e) => {
+  e.preventDefault();
+  $("app").classList.add("hidden");
+  if (!db) {
+    // Depois de colar a configuração a página recarrega; esta marca faz ela voltar para cá.
+    sessionStorage.setItem("kiwiWantSync", "1");
+    $("configScreen").classList.remove("hidden");
+  } else {
+    showSyncChoice();
+  }
+});
+function showSyncChoice() {
+  $("localCount").textContent = String(loadLocal().tasks.length);
+  $("localNote").classList.remove("hidden");
+  $("codeScreen").classList.remove("hidden");
+}
+
+function start() {
+  mode = "cloud";
+  localStorage.setItem("kiwiMode", "cloud");
+  $("localNote").classList.add("hidden");
+  showApp();
   unsub.forEach((u) => u());
   unsub = [
     onSnapshot(tasksCol(), { includeMetadataChanges: true }, (snap) => {
@@ -596,7 +694,7 @@ function start() {
       if (h) { alertHours = h; $("alertSel").value = String(h); render(); }
     }),
   ];
-  setInterval(render, 30000);
+  startTicking();
 }
 
 $("configBtn").addEventListener("click", () => {
@@ -612,14 +710,23 @@ $("forgetConfig").addEventListener("click", (e) => {
 });
 
 const config = fileConfig ?? storedConfig();
-if (!config) {
-  $("configScreen").classList.remove("hidden");
-} else {
+if (config) {
   db = getFirestore(initializeApp(config));
   // Com firebase-config.js a configuração vem do arquivo; não há o que trocar aqui.
   $("forgetConfigWrap").classList.toggle("hidden", !!fileConfig);
-  if (code) start();
-  else $("codeScreen").classList.remove("hidden");
+}
+const wantSync = sessionStorage.getItem("kiwiWantSync") === "1";
+sessionStorage.removeItem("kiwiWantSync");
+
+if (mode === "local") {
+  if (wantSync && db) showSyncChoice(); // acabou de colar a configuração para ligar a sincronização
+  else startLocal();
+} else if (!db) {
+  $("configScreen").classList.remove("hidden");
+} else if (code) {
+  start();
+} else {
+  $("codeScreen").classList.remove("hidden");
 }
 </script>
 </body>
