@@ -41,6 +41,10 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.kiwilist.MainActivity
 import com.kiwilist.R
+import androidx.compose.ui.graphics.Color
+import androidx.glance.unit.ColorProvider
+import com.kiwilist.data.Category
+import com.kiwilist.data.groupByCategory
 import com.kiwilist.data.DeadlineFormat
 import com.kiwilist.data.Task
 import com.kiwilist.data.TaskRepository
@@ -58,9 +62,11 @@ class KiwiWidget : GlanceAppWidget() {
         provideContent {
             val tasks by repository.tasks.collectAsState()
             val alertHours by repository.alertHours.collectAsState()
+            val categories by repository.categories.collectAsState()
+            val byCategory by repository.widgetByCategory.collectAsState()
             GlanceTheme {
                 val now = System.currentTimeMillis()
-                WidgetContent(tasks.displayOrder(now, alertHours), alertHours, now)
+                WidgetContent(tasks.displayOrder(now, alertHours), categories, byCategory, alertHours, now)
             }
         }
     }
@@ -82,11 +88,75 @@ class CompleteTaskAction : ActionCallback {
     }
 }
 
+/** Botão do topo do widget: alterna entre "Todas" e "Por categoria". */
+class ToggleViewAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        TaskRepository.get(context).toggleWidgetView()
+    }
+}
+
 private val OpenAddKey = ActionParameters.Key<Boolean>(MainActivity.EXTRA_OPEN_ADD)
 
+/** Linha do widget: cabeçalho de bloco (só na visão por categoria) ou tarefa. */
+private sealed interface WidgetRow { val id: Long }
+
+private data class WidgetHeader(
+    override val id: Long,
+    val title: String,
+    val count: Int,
+    /** null = usa a cor de erro (Urgentes) ou cinza (Sem categoria). */
+    val color: Color?,
+    val urgent: Boolean,
+) : WidgetRow
+
+private data class WidgetTask(val task: Task, val urgent: Boolean, val category: Category?) : WidgetRow {
+    override val id: Long get() = task.id
+}
+
+private fun widgetRows(
+    tasks: List<Task>,
+    categories: List<Category>,
+    byCategory: Boolean,
+    alertHours: Int,
+    now: Long,
+): List<WidgetRow> {
+    val isUrgent = { t: Task -> t.isUrgent(now, alertHours) }
+    val byId = categories.associateBy { it.id }
+    if (!byCategory) return tasks.map { WidgetTask(it, isUrgent(it), it.categoryId?.let(byId::get)) }
+
+    val (urgent, groups) = groupByCategory(tasks, categories, isUrgent)
+    // Cabeçalhos usam ids negativos para não colidir com os das tarefas.
+    var headerId = -1L
+    return buildList {
+        if (urgent.isNotEmpty()) {
+            add(WidgetHeader(headerId--, "Urgentes", urgent.size, null, urgent = true))
+            urgent.forEach { add(WidgetTask(it, true, it.categoryId?.let(byId::get))) }
+        }
+        groups.forEach { g ->
+            add(
+                WidgetHeader(
+                    headerId--, g.category?.name ?: "Sem categoria", g.tasks.size,
+                    g.category?.let { parseColor(it.color) }, urgent = false,
+                ),
+            )
+            g.tasks.forEach { add(WidgetTask(it, false, null)) }
+        }
+    }
+}
+
+private fun parseColor(hex: String): Color =
+    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Color.Gray)
+
 @Composable
-private fun WidgetContent(tasks: List<Task>, alertHours: Int, now: Long) {
+private fun WidgetContent(
+    tasks: List<Task>,
+    categories: List<Category>,
+    byCategory: Boolean,
+    alertHours: Int,
+    now: Long,
+) {
     val urgentCount = tasks.count { it.isUrgent(now, alertHours) }
+    val rows = widgetRows(tasks, categories, byCategory, alertHours, now)
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -128,6 +198,26 @@ private fun WidgetContent(tasks: List<Task>, alertHours: Int, now: Long) {
                     }
                 }
             }
+            // Troca de visão: mostra a visão atual; tocar alterna.
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = GlanceModifier
+                    .height(32.dp)
+                    .cornerRadius(16.dp)
+                    .background(GlanceTheme.colors.secondaryContainer)
+                    .padding(horizontal = 10.dp)
+                    .clickable(actionRunCallback<ToggleViewAction>()),
+            ) {
+                Text(
+                    if (byCategory) "Categorias" else "Todas",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = GlanceTheme.colors.onSecondaryContainer,
+                    ),
+                )
+            }
+            Spacer(GlanceModifier.size(8.dp))
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = GlanceModifier
@@ -157,8 +247,11 @@ private fun WidgetContent(tasks: List<Task>, alertHours: Int, now: Long) {
             }
         } else {
             LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                items(tasks, itemId = { it.id }) { task ->
-                    WidgetTaskRow(task, urgent = task.isUrgent(now, alertHours), now = now)
+                items(rows, itemId = { it.id }) { row ->
+                    when (row) {
+                        is WidgetHeader -> WidgetHeaderRow(row)
+                        is WidgetTask -> WidgetTaskRow(row.task, row.urgent, row.category, now)
+                    }
                 }
             }
         }
@@ -166,7 +259,42 @@ private fun WidgetContent(tasks: List<Task>, alertHours: Int, now: Long) {
 }
 
 @Composable
-private fun WidgetTaskRow(task: Task, urgent: Boolean, now: Long) {
+private fun ColorDot(color: ColorProvider, size: Int) {
+    Box(
+        modifier = GlanceModifier.size(size.dp).cornerRadius((size / 2).dp).background(color),
+    ) {}
+}
+
+@Composable
+private fun WidgetHeaderRow(header: WidgetHeader) {
+    val colors = GlanceTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = GlanceModifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp, bottom = 4.dp),
+    ) {
+        ColorDot(
+            when {
+                header.color != null -> ColorProvider(header.color)
+                header.urgent -> colors.error
+                else -> colors.outline
+            },
+            10,
+        )
+        Spacer(GlanceModifier.size(6.dp))
+        Text(
+            "${header.title}  ${header.count}",
+            maxLines = 1,
+            style = TextStyle(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (header.urgent) colors.error else colors.onSurfaceVariant,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun WidgetTaskRow(task: Task, urgent: Boolean, category: Category?, now: Long) {
     val colors = GlanceTheme.colors
     val background = if (urgent) colors.errorContainer else colors.surface
     val textColor = if (urgent) colors.onErrorContainer else colors.onSurface
@@ -191,11 +319,17 @@ private fun WidgetTaskRow(task: Task, urgent: Boolean, now: Long) {
                 modifier = GlanceModifier.defaultWeight()
                     .clickable(actionStartActivity<MainActivity>()),
             ) {
-                Text(
-                    task.title,
-                    maxLines = 2,
-                    style = TextStyle(fontSize = 14.sp, color = textColor),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (category != null) {
+                        ColorDot(ColorProvider(parseColor(category.color)), 8)
+                        Spacer(GlanceModifier.size(5.dp))
+                    }
+                    Text(
+                        task.title,
+                        maxLines = 2,
+                        style = TextStyle(fontSize = 14.sp, color = textColor),
+                    )
+                }
                 task.deadline?.let { deadline ->
                     val repeat = if (task.recurrence != null) " 🔁" else ""
                     Text(

@@ -7,8 +7,18 @@ Lista de tarefas para Android com widget na tela inicial e sincronização opcio
 - **Ordem por arrastar**: a prioridade é a posição na lista; segure e arraste para reordenar.
 - **Prazos**: data com horário opcional (sem horário, vale até o fim do dia e aparece só a data). Tarefas com prazo ficam **vermelhas** quando faltam menos de X horas (padrão 24h, ajustável no ⏰ do topo) e sobem para o início da lista.
 - **Tarefas recorrentes**: diária, semanal, quinzenal, mensal ou anual. Ao concluir, a tarefa pula para a próxima data e só reaparece na lista N dias antes (padrão 7).
+- **Aparecer perto do prazo**: qualquer tarefa com prazo pode ficar escondida em *Em espera* até
+  N dias antes (no diálogo: *Aparecer na lista → Perto do prazo*). Nas não recorrentes o padrão é
+  *Sempre*, então as tarefas que já existiam continuam aparecendo.
 - **Tarefas condicionais**: uma tarefa pode depender de outra e só aparece depois que a outra for concluída.
-- **Widget**: mostra as tarefas pendentes e permite concluí-las direto da tela inicial.
+- **Categorias**: cada tarefa pode ter uma categoria, cada uma com sua cor (botão *Categorias*).
+  Além da visão **Todas**, há a visão **Por categoria**: as vermelhas ficam numa seção
+  *Urgentes* no topo e as demais em blocos por categoria (na ordem que você escolher), mantendo
+  a ordem relativa da lista. Arrastar dentro de um bloco também muda a ordem na visão *Todas*.
+  Recorrentes e condicionais mantêm a categoria. Excluir uma categoria não apaga as tarefas: elas
+  vão para *Sem categoria*.
+- **Widget**: mostra as tarefas pendentes e permite concluí-las direto da tela inicial. O botão
+  no topo do widget alterna entre *Todas* e *Categorias*.
 - **Sincronização com o PC** (opcional): veja e edite as tarefas no navegador, sem login, via Firebase Firestore (plano gratuito).
 - **Página do PC também sem Firebase**: dá para usar a página como lista independente, salva no navegador.
 
@@ -115,3 +125,9 @@ Quem clonar o projeto precisa criá-los a partir dos modelos:
 O app guarda tudo no próprio celular e funciona sem internet; as alterações são enviadas
 quando a conexão volta. Com o app fechado, ele busca mudanças feitas no PC a cada ~30 minutos
 (para manter o widget atualizado).
+
+## Compatibilidade entre versões
+
+Atualizar o app por cima mantém todas as tarefas. As categorias ficam no mesmo documento da
+lista no Firestore, então **as regras do Firestore não precisam mudar**. Use a mesma versão no
+celular e na página do PC: uma versão antiga que editar uma tarefa pode apagar a categoria dela.

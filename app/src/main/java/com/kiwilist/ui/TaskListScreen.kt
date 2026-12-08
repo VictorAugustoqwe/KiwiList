@@ -3,6 +3,7 @@ package com.kiwilist.ui
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,11 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +55,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiwilist.R
+import com.kiwilist.data.Category
 import com.kiwilist.data.DeadlineFormat
+import com.kiwilist.data.groupByCategory
+import com.kiwilist.data.reorderWithinGroup
 import com.kiwilist.data.Task
 import com.kiwilist.data.TaskRepository
 import com.kiwilist.data.displayOrder
@@ -76,6 +82,8 @@ fun TaskListScreen(
     val tasks by repository.tasks.collectAsStateWithLifecycle()
     val alertHours by repository.alertHours.collectAsStateWithLifecycle()
     val syncCode by repository.syncCode.collectAsStateWithLifecycle()
+    val categories by repository.categories.collectAsStateWithLifecycle()
+    val byCategory by repository.byCategory.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { repository.ensureLoaded() }
 
     // Relógio: atualiza cores e "em 5h" a cada 30 segundos enquanto o app está aberto.
@@ -89,12 +97,14 @@ fun TaskListScreen(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    // Cópia local da lista, para o arrastar ser instantâneo; é salva ao soltar.
+    // Cópia local das linhas, para o arrastar ser instantâneo; a ordem é salva ao soltar.
     var dragging by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf(tasks.displayOrder(now, alertHours)) }
-    LaunchedEffect(tasks, now, alertHours, dragging) {
-        if (!dragging) pending = tasks.displayOrder(now, alertHours)
+    var rows by remember { mutableStateOf(buildRows(tasks, categories, byCategory, now, alertHours)) }
+    LaunchedEffect(tasks, categories, byCategory, now, alertHours, dragging) {
+        if (!dragging) rows = buildRows(tasks, categories, byCategory, now, alertHours)
     }
+    val pending = rows.filterIsInstance<TaskRow>()
+    val categoriesById = remember(categories) { categories.associateBy { it.id } }
     val completed = remember(tasks) {
         tasks.filter { it.done }.sortedByDescending { it.completedAt ?: 0L }
     }
@@ -104,13 +114,13 @@ fun TaskListScreen(
     val unlocks = remember(tasks) {
         tasks.filter { !it.done && it.dependsOn != null }.groupingBy { it.dependsOn!! }.eachCount()
     }
-    // As vermelhas ficam fixas no topo; só as demais podem ser arrastadas.
-    val urgentCount = pending.count { it.isUrgent(now, alertHours) }
+    val urgentCount = pending.count { it.urgent }
 
     var showScheduled by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var showAlertSettings by remember { mutableStateOf(false) }
     var showSync by remember { mutableStateOf(false) }
+    var showCategories by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Task?>(null) }
 
     LaunchedEffect(openAddDialog) {
@@ -122,18 +132,23 @@ fun TaskListScreen(
 
     val listState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
-        val movable = urgentCount until pending.size
-        if (from.index !in movable || to.index !in movable) {
-            return@rememberReorderableLazyListState
-        }
-        pending = pending.toMutableList().apply { add(to.index, removeAt(from.index)) }
+        // Só tarefas não vermelhas, e só dentro do mesmo grupo (categoria ou lista toda).
+        val fromIndex = rows.indexOfFirst { it.key == from.key }
+        val toIndex = rows.indexOfFirst { it.key == to.key }
+        val a = rows.getOrNull(fromIndex) as? TaskRow ?: return@rememberReorderableLazyListState
+        val b = rows.getOrNull(toIndex) as? TaskRow ?: return@rememberReorderableLazyListState
+        if (a.urgent || b.urgent || a.group != b.group) return@rememberReorderableLazyListState
+        rows = rows.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
         haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
     }
 
     fun saveOrder() {
-        val ids = pending.map { it.id }
+        // Cada grupo mantém as suas "vagas" na ordem global, agora na nova ordem.
+        var global = tasks.displayOrder(now, alertHours).map { it.id }
+        rows.filterIsInstance<TaskRow>().filter { !it.urgent }.groupBy { it.group }.values
+            .forEach { group -> global = reorderWithinGroup(global, group.map { it.task.id }) }
         scope.launch {
-            repository.reorder(ids)
+            repository.reorder(global)
             dragging = false
         }
     }
@@ -193,6 +208,27 @@ fun TaskListScreen(
             ),
             modifier = Modifier.fillMaxSize(),
         ) {
+            item(key = "view_toggle") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                ) {
+                    FilterChip(
+                        selected = !byCategory,
+                        onClick = { repository.setByCategory(false) },
+                        label = { Text("Todas") },
+                    )
+                    FilterChip(
+                        selected = byCategory,
+                        onClick = { repository.setByCategory(true) },
+                        label = { Text("Por categoria") },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { showCategories = true }) { Text("Categorias") }
+                }
+            }
+
             if (pending.isEmpty()) {
                 item(key = "empty") {
                     Text(
@@ -205,9 +241,14 @@ fun TaskListScreen(
                 }
             }
 
-            items(pending, key = { it.id }) { task ->
-                val urgent = task.isUrgent(now, alertHours)
-                ReorderableItem(reorderState, key = task.id, enabled = !urgent) { isDragging ->
+            items(rows, key = { it.key }) { row ->
+                if (row is HeaderRow) {
+                    GroupHeader(row)
+                    return@items
+                }
+                val task = (row as TaskRow).task
+                val urgent = row.urgent
+                ReorderableItem(reorderState, key = row.key, enabled = !urgent) { isDragging ->
                     val elevation by animateDpAsState(if (isDragging) 8.dp else 0.dp)
                     val onDragStarted: (androidx.compose.ui.geometry.Offset) -> Unit = {
                         dragging = true
@@ -215,6 +256,8 @@ fun TaskListScreen(
                     }
                     PendingTaskItem(
                         task = task,
+                        // Dentro do bloco da própria categoria a bolinha seria repetitiva.
+                        category = task.categoryId?.let { categoriesById[it] }?.takeIf { !byCategory || urgent },
                         unlockCount = unlocks[task.id] ?: 0,
                         now = now,
                         urgent = urgent,
@@ -299,9 +342,13 @@ fun TaskListScreen(
         TaskDialog(
             task = null,
             candidates = tasks.dependencyCandidates(null),
+            categories = categories,
+            onManageCategories = { showCategories = true },
             onDismiss = { showAdd = false },
-            onSave = { title, deadline, recurrence, leadDays, dependsOn, allDay ->
-                scope.launch { repository.add(title, deadline, recurrence, leadDays, dependsOn, allDay) }
+            onSave = { title, deadline, recurrence, leadDays, hideUntilLead, dependsOn, allDay, categoryId ->
+                scope.launch {
+                    repository.add(title, deadline, recurrence, leadDays, hideUntilLead, dependsOn, allDay, categoryId)
+                }
                 showAdd = false
             },
         )
@@ -311,15 +358,33 @@ fun TaskListScreen(
         TaskDialog(
             task = task,
             candidates = tasks.dependencyCandidates(task.id),
+            categories = categories,
+            onManageCategories = { showCategories = true },
             onDismiss = { editing = null },
-            onSave = { title, deadline, recurrence, leadDays, dependsOn, allDay ->
-                scope.launch { repository.edit(task.id, title, deadline, recurrence, leadDays, dependsOn, allDay) }
+            onSave = { title, deadline, recurrence, leadDays, hideUntilLead, dependsOn, allDay, categoryId ->
+                scope.launch {
+                    repository.edit(
+                        task.id, title, deadline, recurrence, leadDays, hideUntilLead, dependsOn, allDay, categoryId,
+                    )
+                }
                 editing = null
             },
             onDelete = {
                 scope.launch { repository.delete(task.id) }
                 editing = null
             },
+        )
+    }
+
+    if (showCategories) {
+        CategoriesDialog(
+            categories = categories,
+            counts = remember(tasks) { tasks.mapNotNull { it.categoryId }.groupingBy { it }.eachCount() },
+            onAdd = { name, color -> scope.launch { repository.addCategory(name, color) } },
+            onEdit = { id, name, color -> scope.launch { repository.editCategory(id, name, color) } },
+            onMove = { id, delta -> scope.launch { repository.moveCategory(id, delta) } },
+            onDelete = { id -> scope.launch { repository.deleteCategory(id) } },
+            onDismiss = { showCategories = false },
         )
     }
 
@@ -342,9 +407,86 @@ fun TaskListScreen(
     }
 }
 
+/** Linha da lista de pendentes: cabeçalho de bloco ou tarefa. */
+private sealed interface ListRow { val key: Any }
+
+private data class HeaderRow(
+    override val key: String,
+    val title: String,
+    val count: Int,
+    /** Cor do bloco; null = "Urgentes" (vermelho) ou "Sem categoria" (cinza). */
+    val category: Category?,
+    val urgent: Boolean = false,
+) : ListRow
+
+private data class TaskRow(
+    val task: Task,
+    val urgent: Boolean,
+    /** Tarefas só podem ser arrastadas entre linhas do mesmo grupo. */
+    val group: String,
+) : ListRow {
+    override val key: Any get() = task.id
+}
+
+private fun buildRows(
+    tasks: List<Task>,
+    categories: List<Category>,
+    byCategory: Boolean,
+    now: Long,
+    alertHours: Int,
+): List<ListRow> {
+    val ordered = tasks.displayOrder(now, alertHours)
+    val isUrgent = { t: Task -> t.isUrgent(now, alertHours) }
+    if (!byCategory) return ordered.map { TaskRow(it, isUrgent(it), "all") }
+
+    val (urgent, groups) = groupByCategory(ordered, categories, isUrgent)
+    return buildList {
+        if (urgent.isNotEmpty()) {
+            add(HeaderRow("h_urgent", "Urgentes", urgent.size, null, urgent = true))
+            urgent.forEach { add(TaskRow(it, true, "urgent")) }
+        }
+        groups.forEach { g ->
+            val group = g.category?.id?.toString() ?: "none"
+            add(HeaderRow("h_$group", g.category?.name ?: "Sem categoria", g.tasks.size, g.category))
+            g.tasks.forEach { add(TaskRow(it, false, group)) }
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(row: HeaderRow) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+    ) {
+        when {
+            row.category != null -> CategoryDot(row.category, 12.dp)
+            row.urgent -> Box(Modifier.size(12.dp).background(colors.error, CircleShape))
+            else -> Box(Modifier.size(12.dp).background(colors.outline, CircleShape))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            row.title,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (row.urgent) colors.error else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(
+            "  ${row.count}",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun PendingTaskItem(
     task: Task,
+    /** Bolinha de cor ao lado do título (null = não mostrar). */
+    category: Category?,
     unlockCount: Int,
     now: Long,
     urgent: Boolean,
@@ -381,12 +523,18 @@ private fun PendingTaskItem(
                 colors = CheckboxDefaults.colors(uncheckedColor = secondary),
             )
             Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                Text(
-                    task.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (category != null) {
+                        CategoryDot(category, 9.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        task.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 task.deadline?.let { deadline ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                         Icon(

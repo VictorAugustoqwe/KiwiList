@@ -16,8 +16,12 @@ import com.kiwilist.BuildConfig
 import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
+/** O que vem da nuvem de uma vez: tarefas + dados do cabeçalho da lista. */
+data class RemoteList(val tasks: List<Task>, val alertHours: Int?, val categories: List<Category>?)
+
 /**
- * Espelha as tarefas no Firestore, em lists/{código}/tasks/{id}.
+ * Espelha as tarefas no Firestore, em lists/{código}/tasks/{id}. As categorias e o alerta
+ * ficam no próprio documento lists/{código} (as regras já permitem editá-lo).
  * Não há login: o código secreto (24 caracteres aleatórios) é o "endereço" da lista,
  * e as regras do Firestore não deixam ninguém listar os códigos existentes.
  */
@@ -75,23 +79,44 @@ object CloudSync {
         listDoc(context, code).set(mapOf("alertHours" to hours), SetOptions.merge())
     }
 
+    fun pushCategories(context: Context, code: String, categories: List<Category>) {
+        listDoc(context, code).set(mapOf("categories" to categories.map { it.toMap() }), SetOptions.merge())
+    }
+
     /** Cria a lista na nuvem com todas as tarefas deste aparelho. */
-    suspend fun uploadAll(context: Context, code: String, tasks: List<Task>, alertHours: Int) {
+    suspend fun uploadAll(
+        context: Context,
+        code: String,
+        tasks: List<Task>,
+        alertHours: Int,
+        categories: List<Category>,
+    ) {
         val col = tasksCol(context, code)
         val header = { b: WriteBatch ->
-            b.set(listDoc(context, code), mapOf("alertHours" to alertHours, "createdAt" to System.currentTimeMillis()))
+            b.set(
+                listDoc(context, code),
+                mapOf(
+                    "alertHours" to alertHours,
+                    "categories" to categories.map { it.toMap() },
+                    "createdAt" to System.currentTimeMillis(),
+                ),
+            )
         }
         val ops = listOf(header) + tasks.map { t -> { b: WriteBatch -> b.set(col.document(t.id.toString()), t.toMap()) } }
         commit(context, ops).forEach { it.await() }
     }
 
     /** Busca a lista direto do servidor. null = código não existe. */
-    suspend fun fetch(context: Context, code: String): Pair<List<Task>, Int?>? {
+    suspend fun fetch(context: Context, code: String): RemoteList? {
         val header = listDoc(context, code).get(Source.SERVER).await()
         if (!header.exists()) return null
         val tasks = tasksCol(context, code).get(Source.SERVER).await().documents.mapNotNull { it.toTask() }
-        return tasks to header.getLong("alertHours")?.toInt()
+        return RemoteList(tasks, header.getLong("alertHours")?.toInt(), header.categories())
     }
+
+    /** null = a lista ainda não tem o campo (criada por uma versão antiga). */
+    private fun DocumentSnapshot.categories(): List<Category>? =
+        (get("categories") as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let(Category::fromMap) }
 
     /** Espera as alterações feitas sem internet chegarem ao servidor. */
     suspend fun flush(context: Context) {
@@ -106,7 +131,7 @@ object CloudSync {
         context: Context,
         code: String,
         onTasks: (tasks: List<Task>, fromCache: Boolean) -> Unit,
-        onAlertHours: (Int) -> Unit,
+        onHeader: (alertHours: Int?, categories: List<Category>?) -> Unit,
     ): List<ListenerRegistration> = listOf(
         tasksCol(context, code).addSnapshotListener(MetadataChanges.INCLUDE) { snap, error ->
             if (error != null || snap == null || snap.metadata.hasPendingWrites()) return@addSnapshotListener
@@ -114,7 +139,7 @@ object CloudSync {
         },
         listDoc(context, code).addSnapshotListener { snap, error ->
             if (error != null || snap == null || snap.metadata.hasPendingWrites()) return@addSnapshotListener
-            snap.getLong("alertHours")?.let { onAlertHours(it.toInt()) }
+            onHeader(snap.getLong("alertHours")?.toInt(), snap.categories())
         },
     )
 
@@ -139,6 +164,8 @@ object CloudSync {
         "leadDays" to leadDays,
         "dependsOn" to dependsOn,
         "allDay" to allDay,
+        "categoryId" to categoryId,
+        "hideUntilLead" to hideUntilLead,
     )
 
     private fun DocumentSnapshot.toTask(): Task? {
@@ -155,6 +182,8 @@ object CloudSync {
             leadDays = getLong("leadDays")?.toInt() ?: Task.DEFAULT_LEAD_DAYS,
             dependsOn = getLong("dependsOn"),
             allDay = getBoolean("allDay") ?: false,
+            categoryId = getLong("categoryId"),
+            hideUntilLead = getBoolean("hideUntilLead") ?: false,
         )
     }
 }

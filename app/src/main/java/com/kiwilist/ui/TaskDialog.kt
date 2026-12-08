@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.kiwilist.R
+import com.kiwilist.data.Category
 import com.kiwilist.data.DeadlineFormat
 import com.kiwilist.data.Recurrence
 import com.kiwilist.data.Task
@@ -73,7 +74,19 @@ fun TaskDialog(
     onDismiss: () -> Unit,
     /** Tarefas que podem ser escolhidas em "Depende de". */
     candidates: List<Task>,
-    onSave: (title: String, deadline: Long?, recurrence: Recurrence?, leadDays: Int, dependsOn: Long?, allDay: Boolean) -> Unit,
+    /** Categorias disponíveis e o atalho para criar/gerenciar. */
+    categories: List<Category>,
+    onManageCategories: () -> Unit,
+    onSave: (
+        title: String,
+        deadline: Long?,
+        recurrence: Recurrence?,
+        leadDays: Int,
+        hideUntilLead: Boolean,
+        dependsOn: Long?,
+        allDay: Boolean,
+        categoryId: Long?,
+    ) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
     var title by remember { mutableStateOf(task?.title ?: "") }
@@ -82,11 +95,18 @@ fun TaskDialog(
     var allDay by remember { mutableStateOf(task?.allDay ?: false) }
     var recurrence by remember { mutableStateOf(task?.recurrence) }
     var leadDays by remember { mutableStateOf(task?.leadDays ?: Task.DEFAULT_LEAD_DAYS) }
+    /** Sem repetição: "Sempre" (false) ou "Perto do prazo" (true). */
+    var hideUntilLead by remember { mutableStateOf(task?.hideUntilLead ?: false) }
     var dependsOn by remember { mutableStateOf(task?.dependsOn) }
+    var categoryId by remember { mutableStateOf(task?.categoryId) }
     var pickingDependency by remember { mutableStateOf(false) }
     val save = {
         val rule = recurrence.takeIf { deadline != null }
-        onSave(title, deadline, rule, leadDays, dependsOn.takeIf { rule == null }, allDay && deadline != null)
+        onSave(
+            title, deadline, rule, leadDays, hideUntilLead && rule == null && deadline != null,
+            dependsOn.takeIf { rule == null }, allDay && deadline != null,
+            categoryId?.takeIf { id -> categories.any { it.id == id } },
+        )
     }
     var step by remember { mutableStateOf<PickerStep?>(null) }
     var pickedDate by remember { mutableStateOf<LocalDate?>(null) }
@@ -115,6 +135,26 @@ fun TaskDialog(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
                 Spacer(Modifier.height(16.dp))
+                Text("Categoria", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = categoryId == null,
+                        onClick = { categoryId = null },
+                        label = { Text("Nenhuma") },
+                    )
+                    categories.forEach { c ->
+                        FilterChip(
+                            selected = categoryId == c.id,
+                            onClick = { categoryId = c.id },
+                            label = { Text(c.name) },
+                            leadingIcon = { CategoryDot(c) },
+                        )
+                    }
+                    TextButton(onClick = onManageCategories) {
+                        Text(if (categories.isEmpty()) "+ Criar categoria" else "Gerenciar…")
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text("Prazo (opcional)", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(4.dp))
                 val current = deadline
@@ -161,10 +201,28 @@ fun TaskDialog(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(8.dp))
+                    }
+                    // Recorrentes sempre aparecem N dias antes; as demais, se o usuário quiser.
+                    Spacer(Modifier.height(12.dp))
+                    Text("Aparecer na lista", style = MaterialTheme.typography.labelLarge)
+                    if (recurrence == null) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = !hideUntilLead,
+                                onClick = { hideUntilLead = false },
+                                label = { Text("Sempre") },
+                            )
+                            FilterChip(
+                                selected = hideUntilLead,
+                                onClick = { hideUntilLead = true },
+                                label = { Text("Perto do prazo") },
+                            )
+                        }
+                    }
+                    if (recurrence != null || hideUntilLead) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Aparecer na lista",
+                                "A partir de",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
@@ -179,6 +237,11 @@ fun TaskDialog(
                             )
                             IconButton(onClick = { if (leadDays < 60) leadDays++ }) { Text("+") }
                         }
+                        Text(
+                            "Até lá ela fica em \"Em espera\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
 

@@ -25,8 +25,16 @@ data class Task(
     val recurrence: Recurrence? = null,
     /** Dia do mês original, para "todo dia 31" cair no último dia de meses curtos. */
     val anchorDay: Int? = null,
-    /** Tarefa recorrente só aparece na lista a partir de [leadDays] dias antes do prazo. */
+    /**
+     * Aparece na lista só a partir de [leadDays] dias antes do prazo. Vale sempre para
+     * recorrentes; para as demais, só com [hideUntilLead] ligado.
+     */
     val leadDays: Int = DEFAULT_LEAD_DAYS,
+    /**
+     * Tarefa não recorrente que só aparece perto do prazo. Campo separado porque as tarefas
+     * antigas já têm leadDays = 7 gravado e devem continuar aparecendo sempre.
+     */
+    val hideUntilLead: Boolean = false,
     /** Tarefa condicional: só aparece depois que a tarefa com este id for concluída. */
     val dependsOn: Long? = null,
     /**
@@ -34,6 +42,8 @@ data class Task(
      * ordem e versões antigas continuam funcionando) e a tela mostra só a data.
      */
     val allDay: Boolean = false,
+    /** Categoria (uma por tarefa); null = sem categoria. */
+    val categoryId: Long? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -47,6 +57,8 @@ data class Task(
         put("leadDays", leadDays)
         if (dependsOn != null) put("dependsOn", dependsOn)
         if (allDay) put("allDay", true)
+        if (categoryId != null) put("categoryId", categoryId)
+        if (hideUntilLead) put("hideUntilLead", true)
     }
 
     companion object {
@@ -65,6 +77,8 @@ data class Task(
             leadDays = o.optInt("leadDays", DEFAULT_LEAD_DAYS),
             dependsOn = if (o.has("dependsOn")) o.getLong("dependsOn") else null,
             allDay = o.optBoolean("allDay", false),
+            categoryId = if (o.has("categoryId")) o.getLong("categoryId") else null,
+            hideUntilLead = o.optBoolean("hideUntilLead", false),
         )
 
         /**
@@ -89,11 +103,12 @@ fun Task.isUrgent(now: Long, alertHours: Int): Boolean =
 fun Task.isOverdue(now: Long): Boolean = deadline != null && deadline < now
 
 /**
- * Quando a tarefa passa a aparecer na lista: recorrentes aparecem à meia-noite de
- * [Task.leadDays] dias antes do prazo; as demais aparecem sempre (null).
+ * Quando a tarefa passa a aparecer na lista: à meia-noite de [Task.leadDays] dias antes
+ * do prazo, para recorrentes e para as que pedem isso ([Task.hideUntilLead]);
+ * as demais aparecem sempre (null).
  */
 fun Task.visibleFrom(zone: ZoneId = ZoneId.systemDefault()): Long? {
-    if (recurrence == null || deadline == null) return null
+    if (deadline == null || (recurrence == null && !hideUntilLead)) return null
     val day = Instant.ofEpochMilli(deadline).atZone(zone).toLocalDate().minusDays(leadDays.toLong())
     return day.atStartOfDay(zone).toInstant().toEpochMilli()
 }
@@ -156,7 +171,7 @@ fun List<Task>.displayOrder(now: Long, alertHours: Int): List<Task> {
 }
 
 /**
- * Em espera: recorrentes que ainda não chegaram na data (na ordem em que vão aparecer)
+ * Em espera: tarefas que ainda não chegaram na data de aparecer (na ordem em que vão aparecer)
  * e condicionais aguardando outra tarefa.
  */
 fun List<Task>.waiting(now: Long): List<Task> {

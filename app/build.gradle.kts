@@ -15,8 +15,8 @@ android {
         applicationId = "com.kiwilist"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 8
+        versionName = "1.7"
 
         // Projeto Firebase usado na sincronização (firebase.properties na raiz do projeto).
         val firebase = Properties().apply {
